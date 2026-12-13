@@ -3,6 +3,10 @@ use crate::apple_intelligence;
 use crate::audio_feedback::{play_feedback_sound, play_feedback_sound_blocking, SoundType};
 use crate::audio_toolkit::{is_microphone_access_denied, is_no_input_device_error, VadPolicy};
 use crate::bangla_diagnostics::{self, BanglaDiagnostic, BanglaDiagnosticOutcomeCategory};
+use crate::bangla_notice::{
+    recording_start_notice, romanization_fallback_notice, stt_failure_notice, BanglaNotice,
+    PASTE_FAILED_NOTICE,
+};
 use crate::bangla_romanization::{
     romanize_bangla, RomanizationDiagnostics, RomanizationError, RomanizationInput,
 };
@@ -479,7 +483,6 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
         });
     } else {
         bangla_streaming.cancel_active();
-        utils::hide_recording_overlay(app);
         change_tray_icon(app, TrayIconState::Idle);
         if let Some(err) = recording_error {
             let error_type = if is_microphone_access_denied(&err) {
@@ -489,6 +492,7 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
             } else {
                 "unknown"
             };
+            show_bangla_notice(app, recording_start_notice(error_type));
             let mut latency =
                 BanglaLatency::new(settings.debug_mode, &settings, None, Instant::now());
             latency.set_error(error_type);
@@ -664,7 +668,7 @@ fn stop_bangla_recording(
                 emit_bangla_transcription_error(&ah, error);
                 latency.set_error(error.event_code());
                 latency.finish(&ah, "invalid_audio", 0, 0);
-                utils::hide_recording_overlay(&ah);
+                finish_with_stt_failure_notice(&ah, error);
                 change_tray_icon(&ah, TrayIconState::Idle);
                 return;
             }
@@ -774,6 +778,7 @@ fn stop_bangla_recording(
                         raw_bangla,
                         latency,
                         "pasted_raw",
+                        None,
                     );
                     return;
                 }
@@ -795,6 +800,7 @@ fn stop_bangla_recording(
                             raw_bangla,
                             latency,
                             "pasted_raw_after_romanization_input_error",
+                            romanization_fallback_notice(error),
                         );
                         return;
                     }
@@ -826,6 +832,7 @@ fn stop_bangla_recording(
                             result.romanized_text,
                             latency,
                             "pasted_romanized",
+                            None,
                         );
                     }
                     Ok(_) | Err(RomanizationError::Cancelled) => {
@@ -845,6 +852,7 @@ fn stop_bangla_recording(
                             raw_bangla,
                             latency,
                             "pasted_raw_after_romanization_error",
+                            romanization_fallback_notice(error),
                         );
                     }
                 }
@@ -860,7 +868,7 @@ fn stop_bangla_recording(
                 emit_bangla_transcription_error(&ah, error);
                 latency.set_error(error.event_code());
                 latency.finish(&ah, "stt_failed", 0, 0);
-                utils::hide_recording_overlay(&ah);
+                finish_with_stt_failure_notice(&ah, error);
                 change_tray_icon(&ah, TrayIconState::Idle);
             }
         }
@@ -894,6 +902,7 @@ fn schedule_bangla_paste(
     text: String,
     latency: BanglaLatency,
     success_outcome: &'static str,
+    notice_after_paste: Option<BanglaNotice>,
 ) {
     let app_for_paste = app.clone();
     let app_for_schedule_failure = app.clone();
@@ -913,6 +922,9 @@ fn schedule_bangla_paste(
             return;
         }
         let paste_started_at = Instant::now();
+        // Shown only after the paste call returns so the overlay can never
+        // interfere with delivering text to the focused application.
+        let mut notice = notice_after_paste;
         match utils::paste(text, app_for_paste.clone()) {
             Ok(()) => latency_for_paste.finish(
                 &app_for_paste,
@@ -931,17 +943,37 @@ fn schedule_bangla_paste(
                     paste_started_at.elapsed().as_millis(),
                 );
                 let _ = app_for_paste.emit("paste-error", ());
+                // A failed paste matters more than why Romanization fell back.
+                notice = Some(PASTE_FAILED_NOTICE);
             }
         }
-        utils::hide_recording_overlay(&app_for_paste);
+        match notice {
+            Some(notice) => show_bangla_notice(&app_for_paste, notice),
+            None => utils::hide_recording_overlay(&app_for_paste),
+        }
         change_tray_icon(&app_for_paste, TrayIconState::Idle);
     }) {
         error!("Failed to schedule Bangla paste: {error}");
         let mut latency = latency_for_schedule_failure;
         latency.set_error("paste_schedule_failed");
         latency.finish(&app_for_schedule_failure, "paste_schedule_failed", 0, 0);
-        utils::hide_recording_overlay(&app_for_schedule_failure);
+        show_bangla_notice(&app_for_schedule_failure, PASTE_FAILED_NOTICE);
         change_tray_icon(&app_for_schedule_failure, TrayIconState::Idle);
+    }
+}
+
+/// Show a Bangla outcome in the overlay so it is visible while the settings
+/// window is closed.
+fn show_bangla_notice(app: &AppHandle, notice: BanglaNotice) {
+    utils::show_overlay_notice(app, notice.kind, notice.message_key, notice.duration);
+}
+
+/// End a failed STT stage: show its notice, or just hide the overlay when the
+/// failure has no notice (cancellation).
+fn finish_with_stt_failure_notice(app: &AppHandle, error: CloudTranscriptionError) {
+    match stt_failure_notice(error) {
+        Some(notice) => show_bangla_notice(app, notice),
+        None => utils::hide_recording_overlay(app),
     }
 }
 

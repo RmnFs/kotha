@@ -5,6 +5,7 @@ mod audio_feedback;
 pub mod audio_toolkit;
 mod autostart;
 mod bangla_diagnostics;
+mod bangla_notice;
 mod bangla_romanization;
 mod bangla_transcription;
 mod catalog;

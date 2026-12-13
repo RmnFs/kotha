@@ -1,0 +1,287 @@
+//! Maps Bangla route outcomes to short overlay notices.
+//!
+//! The Bangla shortcut usually runs while the settings window is closed, so
+//! every visible failure is also shown as a one-line overlay notice. This
+//! module is the single table that decides the notice text, tone, duration,
+//! and whether a failure is a setup problem that should raise the tray
+//! warning. Notices carry only translation keys, never user content.
+
+use crate::bangla_romanization::RomanizationError;
+use crate::bangla_transcription::CloudTranscriptionError;
+use crate::overlay::OverlayNoticeKind;
+use std::time::Duration;
+
+const SETUP_NOTICE_DURATION: Duration = Duration::from_secs(5);
+const NOTICE_DURATION: Duration = Duration::from_secs(3);
+const BRIEF_NOTICE_DURATION: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BanglaNotice {
+    pub kind: OverlayNoticeKind,
+    /// Key under `overlay.notice.*` in the English translation resource.
+    pub message_key: &'static str,
+    pub duration: Duration,
+    /// True when the user must change a Bangla setting to fix the failure.
+    pub setup_problem: bool,
+}
+
+impl BanglaNotice {
+    const fn setup(message_key: &'static str) -> Self {
+        Self {
+            kind: OverlayNoticeKind::Error,
+            message_key,
+            duration: SETUP_NOTICE_DURATION,
+            setup_problem: true,
+        }
+    }
+
+    const fn error(message_key: &'static str) -> Self {
+        Self {
+            kind: OverlayNoticeKind::Error,
+            message_key,
+            duration: NOTICE_DURATION,
+            setup_problem: false,
+        }
+    }
+
+    /// Raw Bangla was pasted because Romanization failed.
+    const fn fallback(message_key: &'static str, setup_problem: bool) -> Self {
+        Self {
+            kind: OverlayNoticeKind::Warning,
+            message_key,
+            duration: if setup_problem {
+                SETUP_NOTICE_DURATION
+            } else {
+                NOTICE_DURATION
+            },
+            setup_problem,
+        }
+    }
+
+    const fn info(message_key: &'static str) -> Self {
+        Self {
+            kind: OverlayNoticeKind::Info,
+            message_key,
+            duration: BRIEF_NOTICE_DURATION,
+            setup_problem: false,
+        }
+    }
+}
+
+/// The paste into the focused application failed.
+pub(crate) const PASTE_FAILED_NOTICE: BanglaNotice = BanglaNotice::error("paste_failed");
+
+/// Speech recognition failed, so nothing was pasted. `None` for cancellation,
+/// which the user triggered and needs no notice.
+pub(crate) fn stt_failure_notice(error: CloudTranscriptionError) -> Option<BanglaNotice> {
+    use CloudTranscriptionError as E;
+    Some(match error {
+        E::Cancelled => return None,
+        E::MissingConfiguration => BanglaNotice::setup("stt_key_missing"),
+        E::Authentication => BanglaNotice::setup("stt_key_rejected"),
+        E::InvalidConfiguration | E::UnsupportedProvider => {
+            BanglaNotice::setup("stt_check_settings")
+        }
+        E::Offline => BanglaNotice::error("stt_offline"),
+        E::Timeout => BanglaNotice::error("stt_timeout"),
+        E::RateLimited => BanglaNotice::error("stt_rate_limited"),
+        E::Provider | E::MalformedResponse => BanglaNotice::error("stt_provider_error"),
+        E::EmptyAudio | E::EmptyTranscript => BanglaNotice::info("no_speech"),
+        E::AudioTooLong => BanglaNotice::error("recording_too_long"),
+    })
+}
+
+/// Romanization failed and the verified raw Bangla transcript was pasted
+/// instead. `None` for cancellation.
+pub(crate) fn romanization_fallback_notice(error: RomanizationError) -> Option<BanglaNotice> {
+    use RomanizationError as E;
+    Some(match error {
+        E::Cancelled => return None,
+        E::MissingConfiguration => BanglaNotice::fallback("fallback_key_missing", true),
+        E::Authentication => BanglaNotice::fallback("fallback_key_rejected", true),
+        E::PermissionDenied => BanglaNotice::fallback("fallback_access_denied", true),
+        E::ModelUnavailable => BanglaNotice::fallback("fallback_model_not_found", true),
+        E::InvalidConfiguration | E::UnsupportedProvider => {
+            BanglaNotice::fallback("fallback_check_settings", true)
+        }
+        E::Offline => BanglaNotice::fallback("fallback_offline", false),
+        E::Timeout => BanglaNotice::fallback("fallback_timeout", false),
+        E::RateLimited => BanglaNotice::fallback("fallback_rate_limited", false),
+        E::InvalidRequest => BanglaNotice::fallback("fallback_refused", false),
+        E::EmptyInput
+        | E::EmptyResult
+        | E::Provider
+        | E::ProviderUnavailable
+        | E::MalformedResponse => BanglaNotice::fallback("fallback_error", false),
+    })
+}
+
+/// The microphone could not be started. `error_type` is the stable
+/// `recording-error` category used by the settings window.
+pub(crate) fn recording_start_notice(error_type: &str) -> BanglaNotice {
+    match error_type {
+        "microphone_permission_denied" => BanglaNotice {
+            duration: SETUP_NOTICE_DURATION,
+            ..BanglaNotice::error("mic_denied")
+        },
+        "no_input_device" => BanglaNotice::error("mic_unavailable"),
+        _ => BanglaNotice::error("recording_failed"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALL_STT_ERRORS: [CloudTranscriptionError; 13] = [
+        CloudTranscriptionError::Cancelled,
+        CloudTranscriptionError::MissingConfiguration,
+        CloudTranscriptionError::UnsupportedProvider,
+        CloudTranscriptionError::InvalidConfiguration,
+        CloudTranscriptionError::EmptyAudio,
+        CloudTranscriptionError::AudioTooLong,
+        CloudTranscriptionError::Offline,
+        CloudTranscriptionError::Timeout,
+        CloudTranscriptionError::Authentication,
+        CloudTranscriptionError::RateLimited,
+        CloudTranscriptionError::Provider,
+        CloudTranscriptionError::MalformedResponse,
+        CloudTranscriptionError::EmptyTranscript,
+    ];
+
+    const ALL_ROMANIZATION_ERRORS: [RomanizationError; 16] = [
+        RomanizationError::Cancelled,
+        RomanizationError::MissingConfiguration,
+        RomanizationError::UnsupportedProvider,
+        RomanizationError::InvalidConfiguration,
+        RomanizationError::EmptyInput,
+        RomanizationError::Offline,
+        RomanizationError::Timeout,
+        RomanizationError::Authentication,
+        RomanizationError::PermissionDenied,
+        RomanizationError::RateLimited,
+        RomanizationError::InvalidRequest,
+        RomanizationError::ModelUnavailable,
+        RomanizationError::ProviderUnavailable,
+        RomanizationError::Provider,
+        RomanizationError::MalformedResponse,
+        RomanizationError::EmptyResult,
+    ];
+
+    fn translation_has_notice_key(key: &str) -> bool {
+        let resource: serde_json::Value =
+            serde_json::from_str(include_str!("../../src/i18n/locales/en/translation.json"))
+                .expect("English translation resource must be valid JSON");
+        resource["overlay"]["notice"][key].is_string()
+    }
+
+    #[test]
+    fn cancellation_never_shows_a_notice() {
+        assert_eq!(stt_failure_notice(CloudTranscriptionError::Cancelled), None);
+        assert_eq!(
+            romanization_fallback_notice(RomanizationError::Cancelled),
+            None
+        );
+    }
+
+    #[test]
+    fn stt_setup_problems_are_flagged_and_temporary_failures_are_not() {
+        for error in [
+            CloudTranscriptionError::MissingConfiguration,
+            CloudTranscriptionError::Authentication,
+            CloudTranscriptionError::InvalidConfiguration,
+            CloudTranscriptionError::UnsupportedProvider,
+        ] {
+            let notice = stt_failure_notice(error).unwrap();
+            assert!(notice.setup_problem, "{error:?} should be a setup problem");
+            assert_eq!(notice.duration, SETUP_NOTICE_DURATION);
+        }
+        for error in [
+            CloudTranscriptionError::Offline,
+            CloudTranscriptionError::Timeout,
+            CloudTranscriptionError::RateLimited,
+            CloudTranscriptionError::Provider,
+            CloudTranscriptionError::MalformedResponse,
+        ] {
+            let notice = stt_failure_notice(error).unwrap();
+            assert!(!notice.setup_problem, "{error:?} is temporary");
+            assert_eq!(notice.kind, OverlayNoticeKind::Error);
+        }
+    }
+
+    #[test]
+    fn no_speech_is_a_brief_informational_notice() {
+        for error in [
+            CloudTranscriptionError::EmptyAudio,
+            CloudTranscriptionError::EmptyTranscript,
+        ] {
+            let notice = stt_failure_notice(error).unwrap();
+            assert_eq!(notice.kind, OverlayNoticeKind::Info);
+            assert_eq!(notice.message_key, "no_speech");
+            assert_eq!(notice.duration, BRIEF_NOTICE_DURATION);
+        }
+    }
+
+    #[test]
+    fn romanization_fallbacks_are_warnings_and_flag_only_setup_problems() {
+        for error in ALL_ROMANIZATION_ERRORS {
+            let Some(notice) = romanization_fallback_notice(error) else {
+                continue;
+            };
+            assert_eq!(notice.kind, OverlayNoticeKind::Warning);
+            assert!(notice.message_key.starts_with("fallback_"));
+        }
+        for error in [
+            RomanizationError::MissingConfiguration,
+            RomanizationError::Authentication,
+            RomanizationError::PermissionDenied,
+            RomanizationError::ModelUnavailable,
+            RomanizationError::InvalidConfiguration,
+            RomanizationError::UnsupportedProvider,
+        ] {
+            assert!(romanization_fallback_notice(error).unwrap().setup_problem);
+        }
+        for error in [
+            RomanizationError::Offline,
+            RomanizationError::Timeout,
+            RomanizationError::RateLimited,
+            RomanizationError::InvalidRequest,
+            RomanizationError::Provider,
+        ] {
+            assert!(!romanization_fallback_notice(error).unwrap().setup_problem);
+        }
+    }
+
+    #[test]
+    fn every_notice_key_has_an_english_message() {
+        let mut keys: Vec<&str> = ALL_STT_ERRORS
+            .into_iter()
+            .filter_map(stt_failure_notice)
+            .chain(
+                ALL_ROMANIZATION_ERRORS
+                    .into_iter()
+                    .filter_map(romanization_fallback_notice),
+            )
+            .map(|notice| notice.message_key)
+            .collect();
+        keys.push(PASTE_FAILED_NOTICE.message_key);
+        for error_type in ["microphone_permission_denied", "no_input_device", "other"] {
+            keys.push(recording_start_notice(error_type).message_key);
+        }
+        keys.push("generic_error");
+
+        for key in keys {
+            assert!(
+                translation_has_notice_key(key),
+                "missing overlay.notice.{key} in en/translation.json"
+            );
+        }
+    }
+
+    #[test]
+    fn microphone_failures_are_not_bangla_setup_problems() {
+        for error_type in ["microphone_permission_denied", "no_input_device", "other"] {
+            assert!(!recording_start_notice(error_type).setup_problem);
+        }
+    }
+}
