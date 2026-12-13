@@ -478,7 +478,74 @@ pub fn create_recording_overlay(app_handle: &AppHandle) {
     }
 }
 
+/// Incremented every time the overlay is shown. A delayed hide (the fade-out
+/// in `hide_recording_overlay` or a notice's auto-hide) records the value it
+/// saw and only hides the window if nothing has been shown since, so a stale
+/// timer can never hide a newer recording's overlay.
+static OVERLAY_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+fn current_overlay_generation() -> u64 {
+    OVERLAY_GENERATION.load(Ordering::SeqCst)
+}
+
+fn overlay_generation_unchanged(expected: u64) -> bool {
+    current_overlay_generation() == expected
+}
+
+/// Visual tone of a short overlay notice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlayNoticeKind {
+    Error,
+    Warning,
+    Info,
+}
+
+/// Payload of the `overlay-notice` event. `message_key` is an
+/// `overlay.notice.*` translation key; it never carries user content.
+#[derive(Clone, Debug, serde::Serialize)]
+struct OverlayNoticeEvent {
+    kind: OverlayNoticeKind,
+    message_key: &'static str,
+}
+
+/// Show a one-line notice in the compact overlay, then hide it after
+/// `duration` unless something else has been shown in the meantime.
+/// Does nothing when the overlay style is None.
+pub fn show_overlay_notice(
+    app_handle: &AppHandle,
+    kind: OverlayNoticeKind,
+    message_key: &'static str,
+    duration: std::time::Duration,
+) {
+    let settings = settings::get_settings(app_handle);
+    if settings.overlay_style == OverlayStyle::None {
+        // Make sure a working overlay from the finished operation is not left
+        // on screen when notices cannot be shown.
+        hide_recording_overlay(app_handle);
+        return;
+    }
+
+    let generation = OVERLAY_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let handle = app_handle.clone();
+    let _ = app_handle.run_on_main_thread(move || {
+        show_overlay_state_on_main(&handle, "notice");
+        if let Some(overlay_window) = handle.get_webview_window("recording_overlay") {
+            let _ = overlay_window.emit("overlay-notice", OverlayNoticeEvent { kind, message_key });
+        }
+    });
+
+    let handle = app_handle.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(duration);
+        if overlay_generation_unchanged(generation) {
+            hide_recording_overlay(&handle);
+        }
+    });
+}
+
 fn show_overlay_state(app_handle: &AppHandle, state: &str) {
+    OVERLAY_GENERATION.fetch_add(1, Ordering::SeqCst);
     // Whether the overlay shows at all is governed by overlay_style; position
     // only chooses Top vs Bottom placement. Checked here (off the main thread)
     // so the common overlay-disabled case never pays for a main-thread hop.
@@ -662,11 +729,15 @@ pub fn hide_recording_overlay(app_handle: &AppHandle) {
     if let Some(overlay_window) = app_handle.get_webview_window("recording_overlay") {
         // Emit event to trigger fade-out animation
         let _ = overlay_window.emit("hide-overlay", ());
-        // Hide the window after a short delay to allow animation to complete
+        // Hide the window after a short delay to allow animation to complete,
+        // unless the overlay was shown again during the fade-out.
         let window_clone = overlay_window.clone();
+        let generation = current_overlay_generation();
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(300));
-            let _ = window_clone.hide();
+            if overlay_generation_unchanged(generation) {
+                let _ = window_clone.hide();
+            }
         });
     }
 }

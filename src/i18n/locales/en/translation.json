@@ -832,7 +832,33 @@
   "overlay": {
     "transcribing": "Transcribing...",
     "processing": "Processing...",
-    "romanizing": "Romanizing..."
+    "romanizing": "Romanizing...",
+    "notice": {
+      "generic_error": "Something went wrong",
+      "stt_key_missing": "Deepgram key missing",
+      "stt_key_rejected": "Deepgram key rejected",
+      "stt_check_settings": "Check Deepgram settings",
+      "stt_offline": "Offline · nothing pasted",
+      "stt_timeout": "Deepgram timed out",
+      "stt_rate_limited": "Deepgram rate limit reached",
+      "stt_provider_error": "Deepgram error · nothing pasted",
+      "no_speech": "No speech recognized",
+      "recording_too_long": "Recording too long",
+      "fallback_key_missing": "Pasted Bangla · LLM key missing",
+      "fallback_key_rejected": "Pasted Bangla · LLM key rejected",
+      "fallback_access_denied": "Pasted Bangla · access denied",
+      "fallback_model_not_found": "Pasted Bangla · model not found",
+      "fallback_check_settings": "Pasted Bangla · fix LLM setup",
+      "fallback_offline": "Pasted Bangla · LLM offline",
+      "fallback_timeout": "Pasted Bangla · LLM timed out",
+      "fallback_rate_limited": "Pasted Bangla · LLM rate limit",
+      "fallback_refused": "Pasted Bangla · LLM refused",
+      "fallback_error": "Pasted Bangla · LLM error",
+      "paste_failed": "Paste failed",
+      "mic_denied": "Microphone access denied",
+      "mic_unavailable": "No microphone found",
+      "recording_failed": "Couldn't start recording"
+    }
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} may be blocking 1 shortcut",

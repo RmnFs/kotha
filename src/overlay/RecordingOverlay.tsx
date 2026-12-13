@@ -15,7 +15,15 @@ type OverlayState =
   | "streaming"
   | "transcribing"
   | "processing"
-  | "romanizing";
+  | "romanizing"
+  | "notice";
+
+// Short status message shown after an operation ends (e.g. a Bangla error).
+// `message_key` is an `overlay.notice.*` translation key, never user content.
+interface OverlayNotice {
+  kind: "error" | "warning" | "info";
+  message_key: string;
+}
 
 // Number of reactive bars in the waveform (the simple, smoothed style shared by
 // every overlay form). Mic levels arrive as 16 FFT buckets; we take the first N.
@@ -33,6 +41,7 @@ const RecordingOverlay: React.FC = () => {
   const [phase, setPhase] = useState<StreamPhase>("listening");
   const [workKind, setWorkKind] = useState<StreamWorkKind>("transcribing");
   const [elapsed, setElapsed] = useState(0);
+  const [notice, setNotice] = useState<OverlayNotice | null>(null);
   // Bumped on each new streaming session so the Live card remounts fresh (replays
   // the pop-in, and never animates in from the previous panel's open size).
   const [session, setSession] = useState(0);
@@ -83,6 +92,15 @@ const RecordingOverlay: React.FC = () => {
         setIsVisible(false);
       });
 
+      const unlistenNotice = await listen<OverlayNotice>(
+        "overlay-notice",
+        (event) => {
+          setNotice(event.payload);
+          setState("notice");
+          setIsVisible(true);
+        },
+      );
+
       const unlistenLevel = await listen<number[]>("mic-level", (event) => {
         const newLevels = event.payload as number[];
         // Exponential smoothing across the 16 buckets, then take the first N
@@ -108,6 +126,7 @@ const RecordingOverlay: React.FC = () => {
       return () => {
         unlistenShow();
         unlistenHide();
+        unlistenNotice();
         unlistenLevel();
         unlistenStream();
         unlistenPhase();
@@ -257,6 +276,30 @@ const RecordingOverlay: React.FC = () => {
                 true,
               )
             : listeningRow(open, true)}
+        </div>
+      </div>
+    );
+  }
+
+  // ---- Notice: one line of status text after an operation ends ----
+  if (state === "notice" && notice) {
+    return (
+      <div
+        className={`ov-stage ${position} ov-fade ${isVisible ? "show" : ""}`}
+      >
+        <div
+          className={`scard compact cnotice ${notice.kind}`}
+          role="status"
+          aria-live="polite"
+        >
+          <div className="snotice">
+            <span className="snotice-icon" aria-hidden="true" />
+            <span className="snotice-text">
+              {t(`overlay.notice.${notice.message_key}`, {
+                defaultValue: t("overlay.notice.generic_error"),
+              })}
+            </span>
+          </div>
         </div>
       </div>
     );

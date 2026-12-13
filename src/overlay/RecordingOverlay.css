@@ -59,6 +59,8 @@
   --ov-work-w: 216px; /* working pill (transcribing / polishing) -- wide enough to
                          center longer labels; shared by Live (collapsed) + minimal */
   --ov-open-w: 392px; /* Live panel, expanded */
+  --ov-notice-w: 248px; /* notice pill (one line of status text); must stay
+                           below OVERLAY_WIDTH in overlay.rs */
   --ov-base-h: 40px; /* control-row height (.sbase) */
   --ov-cap-max-h: 64px; /* max height of the scrolling live-text region */
 }
@@ -415,6 +417,43 @@
   white-space: nowrap;
   padding: 0 8px; /* breathing room from the spinner / cancel when content-sized */
   /* Safety net: ellipsize rather than clip if a label exceeds the max pill width. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Notice pill: icon + one line of status text after an operation ends. */
+.scard.compact.cnotice {
+  width: var(--ov-notice-w);
+}
+.scard.cnotice.error {
+  --s-notice-tone: var(--s-brand-vermilion);
+}
+.scard.cnotice.warning {
+  --s-notice-tone: var(--s-brand-earth);
+}
+.scard.cnotice.info {
+  --s-notice-tone: var(--s-brand-green);
+}
+.snotice {
+  height: var(--ov-base-h);
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.snotice-icon {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--s-notice-tone, var(--s-accent));
+  flex: none;
+}
+.snotice-text {
+  font-size: 12px;
+  color: var(--color-text);
+  white-space: nowrap;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
