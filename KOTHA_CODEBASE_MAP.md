@@ -34,6 +34,7 @@ Kotha/
 └── src-tauri/src/
     ├── actions.rs                               # mode-selected recording, cloud stages, paste
     ├── bangla_diagnostics.rs                    # typed, session-only, content-free snapshot
+    ├── bangla_notice.rs                         # outcome → overlay notice / tray warning table
     ├── bangla_transcription/
     │   ├── mod.rs                               # provider-neutral result/error/batch boundary
     │   ├── deepgram.rs                          # Deepgram Nova-3 batch HTTP adapter
@@ -44,7 +45,8 @@ Kotha/
     ├── transcription_coordinator.rs             # one-operation/PTT/toggle/cancel coordination
     ├── settings.rs                              # persisted Bangla STT/Romanization configuration
     ├── shortcut/mod.rs                          # Bangla settings commands and shortcut lifecycle
-    ├── overlay.rs                               # native overlay state controller
+    ├── overlay.rs                               # native overlay state controller and notices
+    ├── tray.rs                                  # tray icon/menu, including the Bangla setup warning
     ├── lib.rs                                  # module declarations and Specta command registration
     ├── managers/audio.rs                        # shared recorder/session/cancellation generation
     └── clipboard.rs, input.rs, paste_tx/        # shared paste contract
@@ -266,7 +268,15 @@ Escape while capture is still active does not enter `stop_bangla_recording`; `ut
 
 `src-tauri/src/overlay.rs::show_romanizing_overlay` emits the `romanizing` overlay state. `src/overlay/RecordingOverlay.tsx` maps it to `overlay.romanizing`. The tray continues to use the shared `Recording`, `Transcribing`, and `Idle` states.
 
-`src/App.tsx` listens for `bangla-transcription-error`, `bangla-romanization-error`, and the content-free `bangla-recording-limit-reached` event. The limit event is informational: it tells the user that the first two minutes are being processed. `src/i18n/locales/en/translation.json` contains the `bangla.*` and `overlay.romanizing` resources.
+### Visible outcomes while the settings window is closed
+
+Kotha normally runs from the tray, so every Bangla failure is also shown outside the settings window:
+
+- **Overlay notice.** `overlay.rs::show_overlay_notice` shows a one-line message in the compact overlay (`notice` state in `RecordingOverlay.tsx`, text from `overlay.notice.*`) and hides it after 2–5 seconds. `bangla_notice.rs` is the single table that maps each STT error, Romanization fallback, paste failure, and microphone start failure to a message key, tone, duration, and a `setup_problem` flag. Fallback notices ("Pasted Bangla · …") are shown only after the paste call returns; a failed paste replaces the fallback notice. Cancellation shows nothing. With overlay style None, no notice is shown and the overlay is simply hidden.
+- **Overlay generation counter.** Every overlay show increments `OVERLAY_GENERATION`. Delayed hides (notice auto-hide and the 300 ms fade-out in `hide_recording_overlay`) only hide the window if nothing was shown since, so a stale timer cannot hide a newer recording's overlay.
+- **Tray warning.** A notice with `setup_problem` (missing/rejected key, invalid configuration, model unavailable, permission denied) raises `tray.rs::BANGLA_SETUP_WARNING`: the idle icon gets the warning badge and the menu shows "Bangla setup needs attention", which opens settings on the Bangla page through the `open-settings-section` event. The flag lives only in process memory and clears when any Bangla setting is saved (the ten setters in `shortcut/mod.rs`), when a later Bangla run pastes without a notice, or on restart. The colored Linux theme has no warning artwork, so only the menu item appears there.
+
+`src/App.tsx` still shows toasts for `bangla-transcription-error`, `bangla-romanization-error`, and the content-free `bangla-recording-limit-reached` event when the settings window is open. The limit event is informational: it tells the user that the first two minutes are being processed. `src/i18n/locales/en/translation.json` contains the `bangla.*` and `overlay.romanizing` resources.
 
 ## 8. Settings and typed IPC
 
@@ -337,7 +347,7 @@ Implement `BanglaTranscriptionProvider` in `src-tauri/src/bangla_transcription/`
 
 ### Change fallback, cancellation, paste, or phases
 
-Begin with `actions.rs::{stop_bangla_recording, complete_unless_cancelled, schedule_bangla_paste}`. Preserve all terminal paths: overlay/tray cleanup, coordinator `FinishGuard`, and cancellation checks before main-thread paste. Update `App.tsx`, the English resource, and `RecordingOverlay.tsx` together if event codes or states change.
+Begin with `actions.rs::{stop_bangla_recording, complete_unless_cancelled, schedule_bangla_paste}`. Preserve all terminal paths: overlay/tray cleanup, coordinator `FinishGuard`, and cancellation checks before main-thread paste. Every non-cancelled failure path must end in `show_bangla_notice` (or `finish_with_stt_failure_notice`) rather than a bare overlay hide. A new error code needs a row in `bangla_notice.rs` and an `overlay.notice.*` string; the notice test fails otherwise. Update `App.tsx`, the English resource, and `RecordingOverlay.tsx` together if event codes or states change.
 
 ### Change the Bangla hotkey or mode routing
 
@@ -357,6 +367,7 @@ Relevant Rust tests live beside the code:
 - `bangla_transcription/streaming.rs`: batch-mode absence and terminal missing-credential behavior.
 - `bangla_romanization.rs`: provider-scoped settings, shared-prompt validation/injection, Groq structured-output selection, error mapping, JSON result validation, acceptance of residual Bangla characters, safe usage-metadata parsing, and rejection of invalid provider timing values.
 - `bangla_diagnostics.rs`: an exact serialized-field allowlist and the nullable clear-event contract.
+- `bangla_notice.rs`: notice mapping for every STT and Romanization error, setup-problem classification, silent cancellation, and that every notice key exists in the English translation resource.
 - `settings.rs`: Bangla binding/default migration, persisted Romanization opt-out, and provider maps without overwriting configured values.
 - `transcription_mode.rs` and `transcription_coordinator.rs`: Bangla mode identity and PTT/release behavior.
 - `actions.rs`: cancellation helper, session-scoped deadline matching, overlay behavior, and stable diagnostic outcome categorization.
