@@ -47,7 +47,7 @@ use tauri::image::Image;
 pub use transcription_coordinator::TranscriptionCoordinator;
 
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Listener, Manager};
+use tauri::{AppHandle, Emitter, Listener, Manager};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_log::{Builder as LogBuilder, RotationStrategy, Target, TargetKind};
 
@@ -270,6 +270,10 @@ fn initialize_core_logic(app_handle: &AppHandle) {
             "secure_input_warning" => {
                 // Full explanation lives in the settings-window banner
                 show_main_window(app);
+            }
+            "bangla_setup_warning" => {
+                show_main_window(app);
+                let _ = app.emit("open-settings-section", "bangla");
             }
             "copy_last_transcript" => {
                 tray::copy_last_transcript(app);

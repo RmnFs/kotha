@@ -6,7 +6,8 @@
     "model": "Model",
     "quit": "Quit",
     "cancel": "Cancel",
-    "secureInputWarning": "⚠ Shortcuts blocked by Secure Input"
+    "secureInputWarning": "⚠ Shortcuts blocked by Secure Input",
+    "banglaSetupWarning": "⚠ Bangla setup needs attention"
   },
   "sidebar": {
     "general": "General",

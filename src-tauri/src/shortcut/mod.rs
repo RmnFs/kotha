@@ -1006,6 +1006,7 @@ pub fn change_bangla_stt_provider_setting(
     let mut settings = settings::get_settings(&app);
     settings.bangla_stt_provider_id = provider_id;
     settings::write_settings(&app, settings);
+    crate::tray::set_bangla_setup_warning(&app, false);
     Ok(())
 }
 
@@ -1023,6 +1024,7 @@ pub fn change_bangla_stt_endpoint_setting(app: AppHandle, endpoint: String) -> R
     let mut settings = settings::get_settings(&app);
     settings.bangla_stt_endpoint = endpoint.to_string();
     settings::write_settings(&app, settings);
+    crate::tray::set_bangla_setup_warning(&app, false);
     Ok(())
 }
 
@@ -1036,6 +1038,7 @@ pub fn change_bangla_stt_api_key_setting(app: AppHandle, api_key: String) -> Res
         .bangla_stt_api_keys
         .insert(settings.bangla_stt_provider_id.clone(), api_key);
     settings::write_settings(&app, settings);
+    crate::tray::set_bangla_setup_warning(&app, false);
     Ok(())
 }
 
@@ -1052,6 +1055,7 @@ pub fn change_bangla_stt_model_setting(app: AppHandle, model: String) -> Result<
         .bangla_stt_models
         .insert(provider_id, model.to_string());
     settings::write_settings(&app, settings);
+    crate::tray::set_bangla_setup_warning(&app, false);
     Ok(())
 }
 
@@ -1066,6 +1070,7 @@ pub fn change_bangla_stt_mode_setting(
     let mut settings = settings::get_settings(&app);
     settings.bangla_stt_mode = mode;
     settings::write_settings(&app, settings);
+    crate::tray::set_bangla_setup_warning(&app, false);
     Ok(())
 }
 
@@ -1080,6 +1085,7 @@ pub fn change_bangla_romanization_enabled_setting(
     let mut settings = settings::get_settings(&app);
     settings.bangla_romanization_enabled = enabled;
     settings::write_settings(&app, settings);
+    crate::tray::set_bangla_setup_warning(&app, false);
     Ok(())
 }
 
@@ -1097,6 +1103,7 @@ pub fn change_bangla_romanization_provider_setting(
     let mut settings = settings::get_settings(&app);
     settings.bangla_romanization_provider_id = provider_id;
     settings::write_settings(&app, settings);
+    crate::tray::set_bangla_setup_warning(&app, false);
     Ok(())
 }
 
@@ -1117,6 +1124,7 @@ pub fn change_bangla_romanization_api_key_setting(
         .bangla_romanization_api_keys
         .insert(provider_id, api_key);
     settings::write_settings(&app, settings);
+    crate::tray::set_bangla_setup_warning(&app, false);
     Ok(())
 }
 
@@ -1139,6 +1147,7 @@ pub fn change_bangla_romanization_model_setting(
         .bangla_romanization_models
         .insert(provider_id, model.to_string());
     settings::write_settings(&app, settings);
+    crate::tray::set_bangla_setup_warning(&app, false);
     Ok(())
 }
 
@@ -1154,6 +1163,7 @@ pub fn change_bangla_romanization_timeout_setting(
     let mut settings = settings::get_settings(&app);
     settings.bangla_romanization_timeout_seconds = timeout_seconds;
     settings::write_settings(&app, settings);
+    crate::tray::set_bangla_setup_warning(&app, false);
     Ok(())
 }
 

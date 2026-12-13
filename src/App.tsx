@@ -118,6 +118,18 @@ function App() {
     };
   }, [t]);
 
+  // The tray's "Bangla setup needs attention" item opens the Bangla page.
+  useEffect(() => {
+    const unlisten = listen<string>("open-settings-section", (event) => {
+      if (event.payload in SECTIONS_CONFIG) {
+        setCurrentSection(event.payload as SidebarSection);
+      }
+    });
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, []);
+
   // The Bangla safety deadline finalizes normally; this is informational, not
   // a transcription failure. The event deliberately carries no user content.
   useEffect(() => {

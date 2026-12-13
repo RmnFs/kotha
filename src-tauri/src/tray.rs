@@ -5,6 +5,7 @@ use crate::settings;
 use crate::tray_i18n::get_tray_translations;
 use log::{debug, error, info, warn};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -93,18 +94,41 @@ fn windows_taskbar_theme() -> Option<AppTheme> {
     })
 }
 
+/// Raised when a Bangla run fails because of a setup problem (missing or
+/// rejected key, invalid model). Process memory only: cleared when a Bangla
+/// setting is saved, when a Bangla run succeeds, or when the app restarts.
+static BANGLA_SETUP_WARNING: AtomicBool = AtomicBool::new(false);
+
+pub fn bangla_setup_warning_active() -> bool {
+    BANGLA_SETUP_WARNING.load(Ordering::SeqCst)
+}
+
+/// Raise or clear the Bangla setup warning, refreshing the tray only when the
+/// value actually changes.
+pub fn set_bangla_setup_warning(app: &AppHandle, active: bool) {
+    if BANGLA_SETUP_WARNING.swap(active, Ordering::SeqCst) != active {
+        refresh_tray_icon(app);
+    }
+}
+
+/// True while any tray warning (macOS Secure Input or Bangla setup) is active.
+fn tray_warning_active(app: &AppHandle) -> bool {
+    crate::secure_input::tray_warning_active(app) || bangla_setup_warning_active()
+}
+
 /// Gets the appropriate icon path for the given theme and state.
 ///
 /// `warning` overlays a badge on the idle icon while keyboard shortcuts are
-/// blocked (macOS Secure Input); recording/transcribing states keep their
-/// normal icons so in-flight activity stays recognizable.
+/// blocked (macOS Secure Input) or Bangla setup needs attention;
+/// recording/transcribing states keep their normal icons so in-flight
+/// activity stays recognizable.
 pub fn get_icon_path(theme: AppTheme, state: TrayIconState, warning: bool) -> &'static str {
     if warning && state == TrayIconState::Idle {
         return match theme {
             AppTheme::Dark => "resources/tray_idle_warning.png",
             AppTheme::Light => "resources/tray_idle_warning_dark.png",
-            // Linux never sets the warning flag (Secure Input is macOS-only),
-            // but fall back to the normal icon just in case.
+            // The colored (Linux) theme has no warning artwork; the tray
+            // menu item still reports the warning there.
             AppTheme::Colored => "resources/kotha.png",
         };
     }
@@ -131,7 +155,7 @@ pub fn change_tray_icon(app: &AppHandle, icon: TrayIconState) {
     // Store current state
     app.state::<CurrentTrayIconState>().set(icon);
 
-    let warning = crate::secure_input::tray_warning_active(app);
+    let warning = tray_warning_active(app);
     let icon_path = get_icon_path(theme, icon, warning);
 
     let icon_started = std::time::Instant::now();
@@ -198,6 +222,18 @@ pub fn update_tray_menu(app: &AppHandle) {
         };
         MenuItem::with_id(app, "secure_input_warning", &label, true, None::<&str>)
             .expect("failed to create secure input warning item")
+    });
+
+    // Bangla setup warning: clicking opens the Bangla settings page.
+    let bangla_setup_warning = bangla_setup_warning_active().then(|| {
+        MenuItem::with_id(
+            app,
+            "bangla_setup_warning",
+            &strings.bangla_setup_warning,
+            true,
+            None::<&str>,
+        )
+        .expect("failed to create Bangla setup warning item")
     });
 
     // Platform-specific accelerators
@@ -308,10 +344,13 @@ pub fn update_tray_menu(app: &AppHandle) {
         .expect("failed to create menu"),
     };
 
-    // Both layouts start with [version, separator, ...]; slot the warning in
+    // Both layouts start with [version, separator, ...]; slot each warning in
     // right below the version line so it's the first actionable thing seen.
     let mut tooltip = version_label;
-    if let Some(warning_item) = secure_input_warning {
+    for warning_item in [bangla_setup_warning, secure_input_warning]
+        .into_iter()
+        .flatten()
+    {
         let _ = menu.insert(&warning_item, 2);
         let _ = menu.insert(&separator(), 3);
         tooltip = format!("{} — {}", tooltip, warning_item.text().unwrap_or_default());

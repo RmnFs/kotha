@@ -949,7 +949,11 @@ fn schedule_bangla_paste(
         }
         match notice {
             Some(notice) => show_bangla_notice(&app_for_paste, notice),
-            None => utils::hide_recording_overlay(&app_for_paste),
+            None => {
+                // Both stages worked, so any earlier setup problem is fixed.
+                utils::set_bangla_setup_warning(&app_for_paste, false);
+                utils::hide_recording_overlay(&app_for_paste);
+            }
         }
         change_tray_icon(&app_for_paste, TrayIconState::Idle);
     }) {
@@ -963,9 +967,13 @@ fn schedule_bangla_paste(
 }
 
 /// Show a Bangla outcome in the overlay so it is visible while the settings
-/// window is closed.
+/// window is closed. A setup problem also raises the tray warning, which stays
+/// until a Bangla setting is saved or a later run succeeds.
 fn show_bangla_notice(app: &AppHandle, notice: BanglaNotice) {
     utils::show_overlay_notice(app, notice.kind, notice.message_key, notice.duration);
+    if notice.setup_problem {
+        utils::set_bangla_setup_warning(app, true);
+    }
 }
 
 /// End a failed STT stage: show its notice, or just hide the overlay when the
