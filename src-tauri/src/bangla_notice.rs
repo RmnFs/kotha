@@ -71,6 +71,12 @@ impl BanglaNotice {
 /// The paste into the focused application failed.
 pub(crate) const PASTE_FAILED_NOTICE: BanglaNotice = BanglaNotice::error("paste_failed");
 
+/// The paste failed, but the text is on the clipboard to paste by hand.
+pub(crate) const PASTE_FAILED_COPIED_NOTICE: BanglaNotice = BanglaNotice {
+    duration: SETUP_NOTICE_DURATION,
+    ..BanglaNotice::error("paste_failed_copied")
+};
+
 /// Speech recognition failed, so nothing was pasted. `None` for cancellation,
 /// which the user triggered and needs no notice.
 pub(crate) fn stt_failure_notice(error: CloudTranscriptionError) -> Option<BanglaNotice> {
@@ -265,6 +271,7 @@ mod tests {
             .map(|notice| notice.message_key)
             .collect();
         keys.push(PASTE_FAILED_NOTICE.message_key);
+        keys.push(PASTE_FAILED_COPIED_NOTICE.message_key);
         for error_type in ["microphone_permission_denied", "no_input_device", "other"] {
             keys.push(recording_start_notice(error_type).message_key);
         }

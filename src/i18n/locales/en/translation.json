@@ -892,6 +892,7 @@
       "fallback_refused": "Pasted Bangla · LLM refused",
       "fallback_error": "Pasted Bangla · LLM error",
       "paste_failed": "Paste failed",
+      "paste_failed_copied": "Paste failed · text copied",
       "mic_denied": "Microphone access denied",
       "mic_unavailable": "No microphone found",
       "recording_failed": "Couldn't start recording",

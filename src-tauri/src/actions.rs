@@ -5,7 +5,7 @@ use crate::audio_toolkit::{is_microphone_access_denied, is_no_input_device_error
 use crate::bangla_diagnostics::{self, BanglaDiagnostic, BanglaDiagnosticOutcomeCategory};
 use crate::bangla_notice::{
     recording_start_notice, romanization_fallback_notice, stt_failure_notice, BanglaNotice,
-    PASTE_FAILED_NOTICE,
+    PASTE_FAILED_COPIED_NOTICE, PASTE_FAILED_NOTICE,
 };
 use crate::bangla_romanization::{
     romanize_bangla, RomanizationDiagnostics, RomanizationError, RomanizationInput,
@@ -944,11 +944,14 @@ fn schedule_bangla_paste(
             );
             return;
         }
+        // Bangla is not in history, so keep the text in case it lands in the
+        // wrong window.
+        utils::remember_bangla_text(&text);
         let paste_started_at = Instant::now();
         // Shown only after the paste call returns so the overlay can never
         // interfere with delivering text to the focused application.
         let mut notice = notice_after_paste;
-        match utils::paste(text, app_for_paste.clone()) {
+        match utils::paste(text.clone(), app_for_paste.clone()) {
             Ok(()) => latency_for_paste.finish(
                 &app_for_paste,
                 success_outcome,
@@ -967,7 +970,15 @@ fn schedule_bangla_paste(
                 );
                 let _ = app_for_paste.emit("paste-error", ());
                 // A failed paste matters more than why Romanization fell back.
-                notice = Some(PASTE_FAILED_NOTICE);
+                notice = Some(
+                    match utils::write_text_to_clipboard(&app_for_paste, &text) {
+                        Ok(()) => PASTE_FAILED_COPIED_NOTICE,
+                        Err(error) => {
+                            error!("Failed to copy the Bangla result: {error}");
+                            PASTE_FAILED_NOTICE
+                        }
+                    },
+                );
             }
         }
         // A new recording may have started while this paste ran. The overlay and
@@ -1734,14 +1745,18 @@ impl ShortcutAction for TranscribeAction {
 
                             // Save to history if WAV was saved
                             if wav_saved {
-                                if let Err(err) = hm.save_entry(
+                                match hm.save_entry(
                                     file_name,
                                     transcription,
                                     post_process,
                                     processed.post_processed_text.clone(),
                                     processed.post_process_prompt.clone(),
                                 ) {
-                                    error!("Failed to save history entry: {}", err);
+                                    Ok(entry) if !entry.transcription_text.is_empty() => {
+                                        utils::forget_bangla_text()
+                                    }
+                                    Ok(_) => {}
+                                    Err(err) => error!("Failed to save history entry: {}", err),
                                 }
                             }
 

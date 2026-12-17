@@ -6,7 +6,7 @@ use crate::tray_i18n::get_tray_translations;
 use log::{debug, error, info, warn};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIcon;
@@ -362,6 +362,28 @@ pub fn update_tray_menu(app: &AppHandle) {
     let _ = tray.set_tooltip(Some(tooltip));
 }
 
+/// The latest Bangla result, for "Copy Last Transcript". Bangla never enters
+/// history, so without this a paste into the wrong window would lose the text.
+/// Process memory only: never written to disk or logged. Cleared when a newer
+/// local transcript is saved to history, and lost when Kotha quits.
+static LAST_BANGLA_TEXT: Mutex<Option<String>> = Mutex::new(None);
+
+fn last_bangla_text() -> MutexGuard<'static, Option<String>> {
+    LAST_BANGLA_TEXT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Keep a Bangla result as the last transcript.
+pub(crate) fn remember_bangla_text(text: &str) {
+    *last_bangla_text() = Some(text.to_string());
+}
+
+/// Forget the Bangla result because a newer transcript is in history.
+pub(crate) fn forget_bangla_text() {
+    *last_bangla_text() = None;
+}
+
 fn last_transcript_text(entry: &HistoryEntry) -> &str {
     entry
         .post_processed_text
@@ -378,24 +400,31 @@ pub fn set_tray_visibility(app: &AppHandle, visible: bool) {
     }
 }
 
-pub fn copy_last_transcript(app: &AppHandle) {
+/// The newest local transcript in history.
+fn latest_history_text(app: &AppHandle) -> Option<String> {
     let history_manager = app.state::<Arc<HistoryManager>>();
-    let entry = match history_manager.get_latest_completed_entry() {
-        Ok(Some(entry)) => entry,
+    match history_manager.get_latest_completed_entry() {
+        Ok(Some(entry)) => Some(last_transcript_text(&entry).to_string()),
         Ok(None) => {
             warn!("No completed transcription history entries available for tray copy.");
-            return;
+            None
         }
         Err(err) => {
             error!(
                 "Failed to fetch last completed transcription entry: {}",
                 err
             );
-            return;
+            None
         }
-    };
+    }
+}
 
-    let text = last_transcript_text(&entry);
+pub fn copy_last_transcript(app: &AppHandle) {
+    // A remembered Bangla result is always newer than the latest history entry.
+    let bangla = last_bangla_text().clone();
+    let Some(text) = bangla.or_else(|| latest_history_text(app)) else {
+        return;
+    };
     if text.trim().is_empty() {
         warn!("Last completed transcription is empty; skipping tray copy.");
         return;
@@ -411,7 +440,10 @@ pub fn copy_last_transcript(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{last_transcript_text, load_tray_icon};
+    use super::{
+        forget_bangla_text, last_bangla_text, last_transcript_text, load_tray_icon,
+        remember_bangla_text,
+    };
     use crate::managers::history::HistoryEntry;
 
     fn build_entry(transcription: &str, post_processed: Option<&str>) -> HistoryEntry {
@@ -438,6 +470,15 @@ mod tests {
     fn falls_back_to_raw_transcription() {
         let entry = build_entry("raw", None);
         assert_eq!(last_transcript_text(&entry), "raw");
+    }
+
+    #[test]
+    fn bangla_text_is_kept_until_a_newer_transcript_replaces_it() {
+        remember_bangla_text("first");
+        remember_bangla_text("second");
+        assert_eq!(last_bangla_text().as_deref(), Some("second"));
+        forget_bangla_text();
+        assert_eq!(*last_bangla_text(), None);
     }
 
     #[test]
