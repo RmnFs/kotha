@@ -647,12 +647,10 @@ fn stop_bangla_recording(
             change_tray_icon(&ah, TrayIconState::Idle);
             return;
         };
-        if stop_reason == BanglaStopReason::LimitReached {
-            // Tokio scheduling and recorder drain can add a partial frame at
-            // the boundary. Preserve the first two minutes rather than
-            // rejecting the entire otherwise-valid recording.
-            samples.truncate(MAX_BANGLA_AUDIO_SAMPLES);
-        }
+        // Scheduling, the recorder drain, and the trailing buffer can push a
+        // recording slightly past the limit, however it was stopped. Preserve
+        // the first two minutes rather than rejecting the entire recording.
+        samples.truncate(MAX_BANGLA_AUDIO_SAMPLES);
         latency.recorder_stop_ms = recorder_stop_started_at.elapsed().as_millis();
         // The Bangla recorder is always 16 kHz mono. This duration is useful
         // context for comparing cloud stage latency across recordings.
