@@ -72,7 +72,7 @@ The post-processing shortcut follows the same local route, then sends the transc
 5. If Romanization is enabled, the transcript is sent to the selected Groq, Gemini, or OpenAI model.
 6. A successful Latin-script result is pasted. If only Romanization fails, the verified raw Bangla transcript is pasted instead.
 
-Bangla recordings stop automatically after two minutes. This route does not load a local speech model, write a WAV file, or create a transcription-history entry.
+Bangla recordings stop automatically after two minutes. This route does not load a local speech model, write a WAV file, or create a transcription-history entry. The last result stays in memory until you quit or make a newer local transcription, so **Copy Last Transcript** in the tray can recover it.
 
 For the detailed implementation and failure contracts, see [KOTHA_CODEBASE_MAP.md](KOTHA_CODEBASE_MAP.md).
 

@@ -273,6 +273,11 @@ The timeout is user-configurable from 5 to 120 seconds, defaulting to 45. Models
 
 ## 7. Orchestration, paste, errors, and UI
 
+`actions.rs::start_bangla_recording` first checks the setup from settings alone, with no network request, so a wrong key is still found only after recording:
+
+- `check_bangla_stt_setup` fails (missing key or model, invalid endpoint, unknown provider): nothing is recorded. The normal STT error event and notice are shown, and the diagnostic outcome is `setup_incomplete`.
+- `check_romanization_setup` fails while Romanization is on: recording continues, the tray warning is raised, and `show_notice_then_recording_overlay` says "Will paste Bangla · …" for three seconds before the normal recording pill.
+
 `actions.rs::stop_bangla_recording` is entered by a hotkey release or the two-minute safety deadline. It first atomically consumes the matching `BanglaRecordingStart`, so only one racing stop source can affect UI state or start processing. A deadline stop skips the optional trailing recording buffer. Every stop trims the audio to the two-minute sample cap, because the recorder drain can add a few frames past it. It then owns this exact ordering:
 
 1. Stop the shared recorder and return to idle without a network request if it produces no samples or was cancelled.
@@ -302,12 +307,16 @@ Local and Bangla results share the same rules:
 - `PASTE_LOCK` allows one paste at a time, so two pastes cannot save each other's text as the user's clipboard.
 - `RECORDING_SESSION` increases whenever a recording starts. A paste remembers the value it began with and leaves the overlay and tray alone if it has changed. A Bangla paste still updates the setup warning.
 
+### Last Bangla result
+
+Bangla never enters history, so the paste thread calls `tray.rs::remember_bangla_text` just before pasting. "Copy Last Transcript" in the tray returns that text first, then falls back to the latest history entry. The text lives only in process memory, is never logged, and is dropped when a newer local transcript is saved to history or Kotha quits. A cancelled result is not kept. If the paste returns an error, the text is also written to the clipboard and the pill says "Paste failed · text copied". Kotha cannot detect a paste that went to the wrong window; the tray item covers that case.
+
 ### Visible outcomes while the settings window is closed
 
 Kotha normally runs from the tray, so every Bangla failure is also shown outside the settings window:
 
 - **Overlay notice.** `overlay.rs::show_overlay_notice` shows a one-line message in the compact overlay (`notice` state in `RecordingOverlay.tsx`, text from `overlay.notice.*`) and hides it after 2–5 seconds. `bangla_notice.rs` is the single table that maps each STT error, Romanization fallback, paste failure, and microphone start failure to a message key, tone, duration, and a `setup_problem` flag. Fallback notices ("Pasted Bangla · …") are shown only after the paste call returns; a failed paste replaces the fallback notice. Cancellation shows nothing. With overlay style None, no notice is shown and the overlay is simply hidden.
-- **Overlay generation counter.** Every overlay show increments `OVERLAY_GENERATION`. Delayed hides (notice auto-hide and the 300 ms fade-out in `hide_recording_overlay`) only hide the window if nothing was shown since, so a stale timer cannot hide a newer recording's overlay.
+- **Overlay generation counter.** Every overlay show and hide increments `OVERLAY_GENERATION`. Delayed hides (notice auto-hide and the 300 ms fade-out in `hide_recording_overlay`) only hide the window if nothing was shown since, so a stale timer cannot hide a newer recording's overlay.
 - **Tray warning.** A notice with `setup_problem` (missing/rejected key, invalid configuration, model unavailable, permission denied) raises `tray.rs::BANGLA_SETUP_WARNING`: the idle icon gets the warning badge and the menu shows "Bangla setup needs attention", which opens settings on the Bangla page through the `open-settings-section` event. The flag lives only in process memory and clears when any Bangla setting is saved (the ten setters in `shortcut/mod.rs`), when a later Bangla run pastes without a notice, or on restart. The colored Linux theme has no warning artwork, so only the menu item appears there.
 
 `src/App.tsx` still shows toasts for `bangla-transcription-error`, `bangla-romanization-error`, and the content-free `bangla-recording-limit-reached` event when the settings window is open. The limit event is informational: it tells the user that the first two minutes are being processed. `src/i18n/locales/en/translation.json` contains the `bangla.*` and `overlay.romanizing` resources.
@@ -396,7 +405,8 @@ Start with `AudioRecordingManager::{try_start_recording, stop_recording, stop_re
 
 Relevant Rust tests live beside the code:
 
-- `bangla_transcription/mod.rs`: empty transcript and two-minute cap.
+- `bangla_transcription/mod.rs`: empty transcript, two-minute cap, and the setup check for both transports.
+- `tray.rs`: keeping and clearing the last Bangla result.
 - `bangla_transcription/deepgram.rs`: PCM WAV construction, query parameters, nested response validation, status mapping, and a mock server checking token authentication plus binary upload.
 - `bangla_transcription/deepgram_streaming.rs`: WebSocket URL/PCM encoding, final-segment ordering/de-duplication, recoverable empty results, mock-server auth/audio/finalization, and cancellation.
 - `bangla_transcription/streaming.rs`: batch-mode absence and terminal missing-credential behavior.
