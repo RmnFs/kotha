@@ -13,6 +13,7 @@ pub mod double_tap;
 pub mod fn_key;
 mod handler;
 pub mod handy_keys;
+pub mod tap_timing;
 pub mod tauri_impl;
 
 use log::{debug, error, info, warn};
@@ -549,7 +550,7 @@ pub fn change_ptt_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Choose what double-tapping Fn records. Keeps the previous choice if the key
+/// Choose what tapping Fn two or three times records. Keeps the previous choice if the key
 /// listener cannot start.
 #[tauri::command]
 #[specta::specta]

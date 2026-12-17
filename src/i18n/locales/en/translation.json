@@ -204,7 +204,7 @@
       },
       "doubleTapFn": {
         "label": "Double-Tap Fn",
-        "description": "Tap Fn twice to start recording, then once to stop. English uses your selected on-device model. Bangla stops and sends automatically after 2 minutes. Turn off double-tap Fn in other dictation apps, such as Wispr Flow, or both will record.",
+        "description": "Tap Fn twice to start recording, then once to stop. English uses your selected on-device model. With English + Bangla, tap twice for English or three times for Bangla. Bangla stops and sends automatically after 2 minutes. Turn off double-tap Fn in other dictation apps, such as Wispr Flow, or both will record.",
         "requiresHandyKeys": "Needs the Handy Keys keyboard implementation, which you can select under Experimental in Advanced settings.",
         "saveError": "Couldn't turn on double-tap Fn",
         "conflict": {
@@ -219,7 +219,8 @@
         "options": {
           "off": "Off",
           "local": "English",
-          "bangla": "Bangla"
+          "bangla": "Bangla",
+          "localAndBangla": "English + Bangla"
         }
       }
     },
@@ -855,6 +856,10 @@
     "processing": "Processing...",
     "romanizing": "Romanizing...",
     "limitReached": "2 min up · sending Bangla",
+    "language": {
+      "en": "EN",
+      "bn": "BN"
+    },
     "notice": {
       "generic_error": "Something went wrong",
       "stt_key_missing": "Deepgram key missing",

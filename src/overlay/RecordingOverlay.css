@@ -291,7 +291,7 @@
   }
 }
 
-/* base row — dot (left) | waveform (center) | timer + cancel (right).
+/* base row — dot + language (left) | waveform (center) | timer + cancel (right).
    Same structure for pill & panel; the dot stays anchored left in both. */
 .sbase {
   height: var(--ov-base-h);
@@ -307,7 +307,16 @@
   display: flex;
   padding-left: 5px;
   align-items: center;
+  gap: 7px;
   justify-self: start;
+}
+/* EN / BN route label; stays in this spot in every recording and working state */
+.slang {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: var(--s-muted);
 }
 .sbase-r {
   display: flex;

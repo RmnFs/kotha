@@ -19,6 +19,14 @@ type OverlayState =
   | "romanizing"
   | "notice";
 
+// Which route is recording. Shown as EN or BN at the left of the pill.
+type OverlayLanguage = "en" | "bn";
+
+interface ShowOverlayEvent {
+  state: OverlayState;
+  language: OverlayLanguage;
+}
+
 // Short status message shown after an operation ends (e.g. a Bangla error).
 // `message_key` is an `overlay.notice.*` translation key, never user content.
 interface OverlayNotice {
@@ -34,6 +42,7 @@ const RecordingOverlay: React.FC = () => {
   const { t } = useTranslation();
   const [isVisible, setIsVisible] = useState(false);
   const [state, setState] = useState<OverlayState>("recording");
+  const [language, setLanguage] = useState<OverlayLanguage>("en");
   const [levels, setLevels] = useState<number[]>(Array(WAVE_BARS).fill(0));
   const [streamText, setStreamText] = useState<StreamTextEvent>({
     committed: "",
@@ -62,32 +71,36 @@ const RecordingOverlay: React.FC = () => {
 
   useEffect(() => {
     const setupEventListeners = async () => {
-      const unlistenShow = await listen("show-overlay", async (event) => {
-        // The Live panel flows downward from a top overlay and upward from a
-        // bottom one; read the placement so the layout can flip to match.
-        try {
-          const settings = await commands.getAppSettings();
-          if (settings.status === "ok") {
-            setPosition(
-              settings.data.overlay_position === "top" ? "top" : "bottom",
-            );
+      const unlistenShow = await listen<ShowOverlayEvent>(
+        "show-overlay",
+        async (event) => {
+          // The Live panel flows downward from a top overlay and upward from a
+          // bottom one; read the placement so the layout can flip to match.
+          try {
+            const settings = await commands.getAppSettings();
+            if (settings.status === "ok") {
+              setPosition(
+                settings.data.overlay_position === "top" ? "top" : "bottom",
+              );
+            }
+          } catch {
+            // Keep the previous/default placement if settings can't be read.
           }
-        } catch {
-          // Keep the previous/default placement if settings can't be read.
-        }
-        const overlayState = event.payload as OverlayState;
-        setState(overlayState);
-        if (overlayState === "recording" || overlayState === "streaming") {
-          setStreamText({ committed: "", tentative: "" });
-        }
-        if (overlayState === "streaming") {
-          setPhase("listening");
-          setWorkKind("transcribing");
-          setElapsed(0);
-          setSession((s) => s + 1); // remount the card fresh for this session
-        }
-        setIsVisible(true);
-      });
+          const overlayState = event.payload.state;
+          setState(overlayState);
+          setLanguage(event.payload.language);
+          if (overlayState === "recording" || overlayState === "streaming") {
+            setStreamText({ committed: "", tentative: "" });
+          }
+          if (overlayState === "streaming") {
+            setPhase("listening");
+            setWorkKind("transcribing");
+            setElapsed(0);
+            setSession((s) => s + 1); // remount the card fresh for this session
+          }
+          setIsVisible(true);
+        },
+      );
 
       const unlistenHide = await listen("hide-overlay", () => {
         setIsVisible(false);
@@ -186,6 +199,10 @@ const RecordingOverlay: React.FC = () => {
     </div>
   );
 
+  const languageTag = (
+    <span className="slang">{t(`overlay.language.${language}`)}</span>
+  );
+
   const cancelBtn = (
     <button
       className="sx"
@@ -203,12 +220,13 @@ const RecordingOverlay: React.FC = () => {
     </button>
   );
 
-  // dot (left) | waveform (center) | timer + cancel (right) — same structure for
+  // dot + language (left) | waveform (center) | timer + cancel (right) — same structure for
   // pill & panel, so the Live morph is a pure width change.
   const listeningRow = (showTimer: boolean, showCancel: boolean) => (
     <div className="sbase">
       <div className="sbase-l">
         <span className="sdot" />
+        {languageTag}
       </div>
       {waveform}
       <div className="sbase-r">
@@ -218,12 +236,14 @@ const RecordingOverlay: React.FC = () => {
     </div>
   );
 
-  // spinner (left) | label (center) | cancel (right) — same 3-zone grid as the
+  // spinner + language (left) | label (center) | cancel (right) — same 3-zone grid as the
   // listening row, so the label is centered.
   const workingRow = (label: string, showCancel: boolean) => (
     <div className="sbase">
       <div className="sbase-l">
         <span className="sspinner" />
+        {/* The limit label is long and already names Bangla. */}
+        {state !== "limit_reached" && languageTag}
       </div>
       <span className="swork-label">{label}</span>
       <div className="sbase-r">{showCancel && cancelBtn}</div>

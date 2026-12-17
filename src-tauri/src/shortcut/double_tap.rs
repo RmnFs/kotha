@@ -1,7 +1,8 @@
 //! Hands-free recording with the Fn (Globe) key.
 //!
 //! Two quick, clean Fn taps start a recording and one clean tap stops it. The
-//! `double_tap_fn` setting selects the route. This is separate from ordinary
+//! `double_tap_fn` setting selects the route, and can give three taps a route
+//! of their own. All timings are in `tap_timing.rs`. This is separate from ordinary
 //! bindings because `HotkeyManager` reports only matching hotkeys, so it
 //! cannot tell a clean Fn tap from Fn+Delete or Fn+Arrow. A dedicated
 //! observe-only `KeyboardListener` sees the other keys as well; it never
@@ -18,13 +19,10 @@ use handy_keys::{KeyEvent, KeyboardListener, Modifiers};
 use log::{debug, info, warn};
 use tauri::{AppHandle, Manager};
 
-use crate::settings::{get_settings, AppSettings, KeyboardImplementation};
+use super::tap_timing::{DOUBLE_TAP_GAP, MAX_TAP_HOLD, TRIPLE_TAP_GAP};
+use crate::settings::{get_settings, AppSettings, DoubleTapFn, KeyboardImplementation};
 use crate::TranscriptionCoordinator;
 
-/// Longest Fn press that still counts as a tap rather than a hold.
-const MAX_TAP_HOLD: Duration = Duration::from_millis(300);
-/// Longest pause between releasing the first tap and pressing the second.
-const MAX_TAP_GAP: Duration = Duration::from_millis(350);
 /// How often the listener thread checks whether it should stop.
 const STOP_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -32,68 +30,115 @@ const FN_SOURCE: &str = "fn";
 
 /// Set while the user records a new shortcut in settings.
 static SUSPENDED: AtomicBool = AtomicBool::new(false);
+/// Set when a triple tap has its own route, so a double tap must wait briefly
+/// for a possible third tap. Updated by `reconcile`.
+static TRIPLE_TAP_ENABLED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TapGesture {
-    /// A clean tap that does not complete a double tap.
+    /// A clean tap that does not complete a double or triple tap.
     Single,
-    /// The second of two quick clean taps.
+    /// Two quick clean taps.
     Double,
+    /// Three quick clean taps. Reported only when a triple tap has a route.
+    Triple,
 }
 
 /// Turns raw key events into Fn tap gestures. Time is passed in so the timing
 /// rules can be tested without sleeping.
 #[derive(Default)]
 struct FnTapDetector {
+    /// Wait for a possible third tap before reporting a double tap.
+    triple_enabled: bool,
     /// When Fn went down, if nothing else has been pressed since.
     pressed_at: Option<Instant>,
-    /// When the previous clean tap ended, if nothing else has been pressed since.
+    /// Clean taps completed in the current sequence, and when the last ended.
+    taps: u8,
     last_tap_at: Option<Instant>,
 }
 
 impl FnTapDetector {
     fn on_event(&mut self, event: &KeyEvent, now: Instant) -> Option<TapGesture> {
+        // A waiting double tap may have run out of time before this event. It
+        // clears the sequence, so at most one of these reports a gesture.
+        let expired = self.poll(now);
+        expired.or(self.handle(event, now))
+    }
+
+    /// Report a waiting double tap once a third tap is no longer possible.
+    fn poll(&mut self, now: Instant) -> Option<TapGesture> {
+        (now > self.deadline()?)
+            .then(|| self.finish_sequence())
+            .flatten()
+    }
+
+    /// When a waiting double tap must be reported, if one is waiting.
+    fn deadline(&self) -> Option<Instant> {
+        if self.taps != 2 {
+            return None;
+        }
+        match self.pressed_at {
+            Some(pressed_at) => Some(pressed_at + MAX_TAP_HOLD),
+            None => self.last_tap_at.map(|last| last + TRIPLE_TAP_GAP),
+        }
+    }
+
+    fn handle(&mut self, event: &KeyEvent, now: Instant) -> Option<TapGesture> {
         if event.changed_modifier != Some(Modifiers::FN) {
             // Another key, mouse button, or modifier went down: Fn is being
             // used in a combination, or the user is typing between taps.
             // Releases are ignored because their press was already seen.
-            if event.is_key_down {
-                self.reset();
-            }
-            return None;
+            return event.is_key_down.then(|| self.finish_sequence()).flatten();
         }
 
         // Read the state from the OS flags rather than `is_key_down`, which the
         // library toggles and which would stay inverted after a missed event.
         if event.modifiers.contains(Modifiers::FN) {
-            if event.modifiers == Modifiers::FN {
-                self.pressed_at = Some(now);
-            } else {
+            if event.modifiers != Modifiers::FN {
+                return self.finish_sequence();
+            }
+            let too_late = self
+                .last_tap_at
+                .is_some_and(|last| now.duration_since(last) > DOUBLE_TAP_GAP);
+            // `poll` has already applied the shorter limit for a third tap.
+            if self.taps == 1 && too_late {
                 self.reset();
             }
+            self.pressed_at = Some(now);
             return None;
         }
 
         let pressed_at = self.pressed_at.take()?;
         if now.duration_since(pressed_at) > MAX_TAP_HOLD {
-            self.reset();
-            return None;
+            return self.finish_sequence();
         }
 
-        let completes_double = self
-            .last_tap_at
-            .take()
-            .is_some_and(|last| pressed_at.duration_since(last) <= MAX_TAP_GAP);
-        if completes_double {
-            Some(TapGesture::Double)
-        } else {
-            self.last_tap_at = Some(now);
-            Some(TapGesture::Single)
+        self.taps += 1;
+        self.last_tap_at = Some(now);
+        match self.taps {
+            1 => Some(TapGesture::Single),
+            2 if self.triple_enabled => None,
+            2 => {
+                self.reset();
+                Some(TapGesture::Double)
+            }
+            _ => {
+                self.reset();
+                Some(TapGesture::Triple)
+            }
         }
+    }
+
+    /// End the sequence, reporting a double tap that was waiting for a third.
+    fn finish_sequence(&mut self) -> Option<TapGesture> {
+        let waiting = self.taps == 2;
+        self.reset();
+        waiting.then_some(TapGesture::Double)
     }
 
     fn reset(&mut self) {
         self.pressed_at = None;
+        self.taps = 0;
         self.last_tap_at = None;
     }
 }
@@ -110,7 +155,7 @@ pub struct DoubleTapState(Mutex<Option<RunningListener>>);
 fn should_listen(settings: &AppSettings) -> bool {
     cfg!(target_os = "macos")
         && settings.keyboard_implementation == KeyboardImplementation::HandyKeys
-        && settings.double_tap_fn.binding_id().is_some()
+        && settings.double_tap_fn != DoubleTapFn::Off
 }
 
 /// Start or stop the listener to match the current settings.
@@ -121,7 +166,13 @@ pub fn reconcile(app: &AppHandle) -> Result<(), String> {
         .lock()
         .map_err(|_| "Failed to lock the Fn tap listener")?;
 
-    if !should_listen(&get_settings(app)) {
+    let settings = get_settings(app);
+    TRIPLE_TAP_ENABLED.store(
+        settings.double_tap_fn.triple_tap_binding().is_some(),
+        Ordering::SeqCst,
+    );
+
+    if !should_listen(&settings) {
         if let Some(listener) = running.take() {
             listener.stop.store(true, Ordering::SeqCst);
         }
@@ -156,16 +207,23 @@ fn listen(app: AppHandle, listener: KeyboardListener, stop: Arc<AtomicBool>) {
     let mut detector = FnTapDetector::default();
 
     while !stop.load(Ordering::SeqCst) {
-        let event = match listener.recv_timeout(STOP_POLL_INTERVAL) {
-            Ok(event) => event,
-            Err(handy_keys::Error::Timeout) => continue,
+        detector.triple_enabled = TRIPLE_TAP_ENABLED.load(Ordering::SeqCst);
+
+        // Wake up in time to report a double tap that is waiting for a third.
+        let timeout = detector.deadline().map_or(STOP_POLL_INTERVAL, |deadline| {
+            (deadline + Duration::from_millis(1))
+                .saturating_duration_since(Instant::now())
+                .min(STOP_POLL_INTERVAL)
+        });
+        let gesture = match listener.recv_timeout(timeout) {
+            Ok(event) => detector.on_event(&event, Instant::now()),
+            Err(handy_keys::Error::Timeout) => detector.poll(Instant::now()),
             Err(e) => {
                 warn!("Fn tap listener ended: {e}");
                 return;
             }
         };
 
-        let gesture = detector.on_event(&event, Instant::now());
         if SUSPENDED.load(Ordering::SeqCst) || stop.load(Ordering::SeqCst) {
             detector.reset();
             continue;
@@ -178,8 +236,12 @@ fn listen(app: AppHandle, listener: KeyboardListener, stop: Arc<AtomicBool>) {
 }
 
 fn dispatch(app: &AppHandle, gesture: TapGesture) {
-    let Some(binding_id) = get_settings(app).double_tap_fn.binding_id() else {
-        return;
+    let routes = get_settings(app).double_tap_fn;
+    let binding_id = match gesture {
+        // A single tap only stops a recording, so it needs no route.
+        TapGesture::Single => None,
+        TapGesture::Double => routes.double_tap_binding(),
+        TapGesture::Triple => routes.triple_tap_binding(),
     };
     debug!("Fn tap gesture: {gesture:?}");
     if let Some(coordinator) = app.try_state::<TranscriptionCoordinator>() {
@@ -194,37 +256,52 @@ mod tests {
     use super::*;
     use handy_keys::Key;
 
-    /// Feeds events at chosen millisecond offsets.
+    const TAP: Duration = Duration::from_millis(80);
+    const STEP: Duration = Duration::from_millis(1);
+
+    /// Feeds events on a simulated clock. Tests use the timing constants, so
+    /// changing a number in `tap_timing.rs` does not break them.
     struct Sim {
         detector: FnTapDetector,
-        origin: Instant,
+        now: Instant,
     }
 
     impl Sim {
-        fn new() -> Self {
+        fn new(triple_enabled: bool) -> Self {
             Self {
-                detector: FnTapDetector::default(),
-                origin: Instant::now(),
+                detector: FnTapDetector {
+                    triple_enabled,
+                    ..Default::default()
+                },
+                now: Instant::now(),
             }
         }
 
-        fn send(&mut self, at_ms: u64, event: KeyEvent) -> Option<TapGesture> {
-            self.detector
-                .on_event(&event, self.origin + Duration::from_millis(at_ms))
+        fn wait(&mut self, duration: Duration) -> &mut Self {
+            self.now += duration;
+            self
         }
 
-        fn fn_down(&mut self, at_ms: u64) -> Option<TapGesture> {
-            self.send(at_ms, modifier(Modifiers::FN, Modifiers::FN, true))
+        fn poll(&mut self) -> Option<TapGesture> {
+            self.detector.poll(self.now)
         }
 
-        fn fn_up(&mut self, at_ms: u64) -> Option<TapGesture> {
-            self.send(at_ms, modifier(Modifiers::empty(), Modifiers::FN, false))
+        fn send(&mut self, event: KeyEvent) -> Option<TapGesture> {
+            self.detector.on_event(&event, self.now)
         }
 
-        /// An 80 ms tap starting at `at_ms`.
-        fn tap(&mut self, at_ms: u64) -> Option<TapGesture> {
-            assert_eq!(self.fn_down(at_ms), None);
-            self.fn_up(at_ms + 80)
+        fn fn_down(&mut self) -> Option<TapGesture> {
+            self.send(modifier(Modifiers::FN, Modifiers::FN, true))
+        }
+
+        fn fn_up(&mut self) -> Option<TapGesture> {
+            self.send(modifier(Modifiers::empty(), Modifiers::FN, false))
+        }
+
+        /// A short clean tap; returns what its release reports.
+        fn tap(&mut self) -> Option<TapGesture> {
+            assert_eq!(self.fn_down(), None);
+            self.wait(TAP).fn_up()
         }
     }
 
@@ -247,114 +324,158 @@ mod tests {
     }
 
     #[test]
-    fn two_quick_taps_are_a_double_tap() {
-        let mut sim = Sim::new();
-        assert_eq!(sim.tap(0), Some(TapGesture::Single));
-        assert_eq!(sim.tap(200), Some(TapGesture::Double));
+    fn double_tap_reports_at_once_when_triple_is_off() {
+        let mut sim = Sim::new(false);
+        assert_eq!(sim.tap(), Some(TapGesture::Single));
+        assert_eq!(sim.wait(DOUBLE_TAP_GAP).tap(), Some(TapGesture::Double));
+        // An extra quick tap never becomes a triple tap.
+        assert_eq!(sim.wait(TAP).tap(), Some(TapGesture::Single));
     }
 
     #[test]
     fn slow_taps_are_separate_single_taps() {
-        let mut sim = Sim::new();
-        assert_eq!(sim.tap(0), Some(TapGesture::Single));
-        assert_eq!(sim.tap(500), Some(TapGesture::Single));
-        // The second tap can still begin a new pair.
-        assert_eq!(sim.tap(700), Some(TapGesture::Double));
+        for triple_enabled in [false, true] {
+            let mut sim = Sim::new(triple_enabled);
+            assert_eq!(sim.tap(), Some(TapGesture::Single));
+            sim.wait(DOUBLE_TAP_GAP + STEP);
+            assert_eq!(sim.tap(), Some(TapGesture::Single));
+        }
     }
 
     #[test]
-    fn third_quick_tap_does_not_reuse_the_second() {
-        let mut sim = Sim::new();
-        sim.tap(0);
-        assert_eq!(sim.tap(200), Some(TapGesture::Double));
-        assert_eq!(sim.tap(400), Some(TapGesture::Single));
+    fn three_quick_taps_are_only_a_triple_tap() {
+        let mut sim = Sim::new(true);
+        assert_eq!(sim.tap(), Some(TapGesture::Single));
+        assert_eq!(sim.wait(DOUBLE_TAP_GAP).tap(), None);
+        sim.wait(TRIPLE_TAP_GAP);
+        assert_eq!(sim.poll(), None);
+        assert_eq!(sim.tap(), Some(TapGesture::Triple));
+        assert_eq!(sim.wait(Duration::from_secs(1)).poll(), None);
+    }
+
+    #[test]
+    fn double_tap_reports_once_after_the_wait_when_triple_is_on() {
+        let mut sim = Sim::new(true);
+        sim.tap();
+        assert_eq!(sim.wait(TAP).tap(), None);
+        assert_eq!(sim.wait(TRIPLE_TAP_GAP).poll(), None);
+        assert_eq!(sim.wait(STEP).poll(), Some(TapGesture::Double));
+        assert_eq!(sim.wait(STEP).poll(), None);
+    }
+
+    #[test]
+    fn late_third_tap_reports_the_double_tap_then_counts_as_new() {
+        let mut sim = Sim::new(true);
+        sim.tap();
+        sim.wait(TAP).tap();
+        // The press arrives before the listener thread had a chance to poll.
+        sim.wait(TRIPLE_TAP_GAP + STEP);
+        assert_eq!(sim.fn_down(), Some(TapGesture::Double));
+        assert_eq!(sim.wait(TAP).fn_up(), Some(TapGesture::Single));
+    }
+
+    #[test]
+    fn unusable_third_press_still_reports_the_double_tap_once() {
+        // Held too long.
+        let mut sim = Sim::new(true);
+        sim.tap();
+        sim.wait(TAP).tap();
+        assert_eq!(sim.wait(TAP).fn_down(), None);
+        assert_eq!(
+            sim.wait(MAX_TAP_HOLD + STEP).poll(),
+            Some(TapGesture::Double)
+        );
+        assert_eq!(sim.wait(TAP).fn_up(), None);
+
+        // Used in a combination.
+        let mut sim = Sim::new(true);
+        sim.tap();
+        sim.wait(TAP).tap();
+        assert_eq!(sim.wait(TAP).fn_down(), None);
+        assert_eq!(
+            sim.send(key(Modifiers::FN, Key::Delete, true)),
+            Some(TapGesture::Double)
+        );
+        assert_eq!(sim.wait(STEP).fn_up(), None);
     }
 
     #[test]
     fn holding_fn_is_not_a_tap() {
-        let mut sim = Sim::new();
-        sim.fn_down(0);
-        assert_eq!(sim.fn_up(600), None);
-        assert_eq!(sim.tap(700), Some(TapGesture::Single));
+        let mut sim = Sim::new(false);
+        sim.fn_down();
+        assert_eq!(sim.wait(MAX_TAP_HOLD + STEP).fn_up(), None);
+        assert_eq!(sim.wait(TAP).tap(), Some(TapGesture::Single));
     }
 
     #[test]
     fn fn_combinations_are_not_taps() {
-        let mut sim = Sim::new();
-        sim.fn_down(0);
-        sim.send(30, key(Modifiers::FN, Key::Delete, true));
-        sim.send(60, key(Modifiers::FN, Key::Delete, false));
-        assert_eq!(sim.fn_up(90), None);
-
-        sim.fn_down(200);
-        sim.send(230, key(Modifiers::FN, Key::MouseLeft, true));
-        assert_eq!(sim.fn_up(260), None);
+        for other in [Key::Delete, Key::MouseLeft] {
+            let mut sim = Sim::new(true);
+            sim.fn_down();
+            assert_eq!(sim.send(key(Modifiers::FN, other, true)), None);
+            assert_eq!(sim.send(key(Modifiers::FN, other, false)), None);
+            assert_eq!(sim.wait(TAP).fn_up(), None);
+        }
     }
 
     #[test]
-    fn typing_between_taps_breaks_the_pair() {
-        let mut sim = Sim::new();
-        assert_eq!(sim.tap(0), Some(TapGesture::Single));
-        sim.send(120, key(Modifiers::empty(), Key::A, true));
-        sim.send(140, key(Modifiers::empty(), Key::A, false));
-        assert_eq!(sim.tap(200), Some(TapGesture::Single));
+    fn typing_between_taps_breaks_the_sequence() {
+        let mut sim = Sim::new(true);
+        assert_eq!(sim.tap(), Some(TapGesture::Single));
+        sim.send(key(Modifiers::empty(), Key::A, true));
+        sim.send(key(Modifiers::empty(), Key::A, false));
+        assert_eq!(sim.wait(TAP).tap(), Some(TapGesture::Single));
     }
 
     #[test]
     fn releasing_an_earlier_key_does_not_break_a_tap() {
-        let mut sim = Sim::new();
-        sim.send(0, key(Modifiers::empty(), Key::A, true));
-        sim.fn_down(20);
-        sim.send(40, key(Modifiers::FN, Key::A, false));
-        assert_eq!(sim.fn_up(90), Some(TapGesture::Single));
+        let mut sim = Sim::new(false);
+        sim.send(key(Modifiers::empty(), Key::A, true));
+        sim.fn_down();
+        sim.send(key(Modifiers::FN, Key::A, false));
+        assert_eq!(sim.wait(TAP).fn_up(), Some(TapGesture::Single));
     }
 
     #[test]
     fn fn_with_another_modifier_is_not_a_tap() {
-        let mut sim = Sim::new();
+        let option_fn = Modifiers::OPT_LEFT | Modifiers::FN;
+
         // Option already held when Fn goes down.
-        sim.send(0, modifier(Modifiers::OPT_LEFT, Modifiers::OPT_LEFT, true));
-        sim.send(
-            50,
-            modifier(Modifiers::OPT_LEFT | Modifiers::FN, Modifiers::FN, true),
-        );
+        let mut sim = Sim::new(false);
+        sim.send(modifier(Modifiers::OPT_LEFT, Modifiers::OPT_LEFT, true));
+        sim.send(modifier(option_fn, Modifiers::FN, true));
+        sim.wait(TAP);
         assert_eq!(
-            sim.send(100, modifier(Modifiers::OPT_LEFT, Modifiers::FN, false)),
+            sim.send(modifier(Modifiers::OPT_LEFT, Modifiers::FN, false)),
             None
         );
 
         // Option pressed while Fn is held.
-        sim.fn_down(300);
-        sim.send(
-            330,
-            modifier(
-                Modifiers::OPT_LEFT | Modifiers::FN,
-                Modifiers::OPT_LEFT,
-                true,
-            ),
-        );
-        assert_eq!(sim.fn_up(380), None);
+        let mut sim = Sim::new(false);
+        sim.fn_down();
+        sim.send(modifier(option_fn, Modifiers::OPT_LEFT, true));
+        assert_eq!(sim.wait(TAP).fn_up(), None);
     }
 
     #[test]
     fn arrow_keys_that_carry_the_fn_flag_are_not_taps() {
         // macOS sets the Fn flag on arrow keys even when Fn is not held.
-        let mut sim = Sim::new();
-        assert_eq!(sim.send(0, key(Modifiers::FN, Key::LeftArrow, true)), None);
-        assert_eq!(
-            sim.send(50, key(Modifiers::FN, Key::LeftArrow, false)),
-            None
-        );
+        let mut sim = Sim::new(true);
+        for is_key_down in [true, false] {
+            let event = key(Modifiers::FN, Key::LeftArrow, is_key_down);
+            assert_eq!(sim.send(event), None);
+        }
     }
 
     #[test]
     fn inverted_key_down_flag_is_ignored() {
         // The library's toggle can be wrong after a missed event; the modifier
         // set is the source of truth.
-        let mut sim = Sim::new();
-        sim.send(0, modifier(Modifiers::FN, Modifiers::FN, false));
+        let mut sim = Sim::new(false);
+        sim.send(modifier(Modifiers::FN, Modifiers::FN, false));
+        sim.wait(TAP);
         assert_eq!(
-            sim.send(80, modifier(Modifiers::empty(), Modifiers::FN, true)),
+            sim.send(modifier(Modifiers::empty(), Modifiers::FN, true)),
             Some(TapGesture::Single)
         );
     }

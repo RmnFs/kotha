@@ -30,7 +30,7 @@ async changePttSetting(enabled: boolean) : Promise<Result<null, string>> {
 }
 },
 /**
- * Choose what double-tapping Fn records. Keeps the previous choice if the key
+ * Choose what tapping Fn two or three times records. Keeps the previous choice if the key
  * listener cannot start.
  */
 async changeDoubleTapFnSetting(action: DoubleTapFn) : Promise<Result<null, string>> {
@@ -1137,10 +1137,14 @@ export type BindingResponse = { success: boolean; binding: ShortcutBinding | nul
 export type ClipboardHandling = "dont_modify" | "copy_to_clipboard"
 export type CustomSounds = { start: boolean; stop: boolean }
 /**
- * Route started by double-tapping Fn (macOS only). Off by default because
+ * Routes started by tapping Fn two or three times (macOS only). Off by default because
  * other dictation apps and macOS itself may already use the Fn key.
  */
-export type DoubleTapFn = "off" | "local" | "bangla"
+export type DoubleTapFn = "off" | "local" | "bangla" | 
+/**
+ * Double tap for local, triple tap for Bangla.
+ */
+"local_and_bangla"
 export type EngineType = 
 /**
  * Any GGML/GGUF model loaded through transcribe-cpp (Whisper, Parakeet,

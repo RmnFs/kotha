@@ -45,7 +45,8 @@ Kotha/
     ├── transcription_coordinator.rs             # one-operation/PTT/toggle/cancel coordination
     ├── settings.rs                              # persisted Bangla STT/Romanization configuration
     ├── shortcut/mod.rs                          # Bangla settings commands and shortcut lifecycle
-    ├── shortcut/double_tap.rs                   # macOS Fn double-tap detector and listener
+    ├── shortcut/double_tap.rs                   # macOS Fn double/triple-tap detector and listener
+    ├── shortcut/tap_timing.rs                   # every Fn tap timing in one place
     ├── shortcut/fn_key.rs                       # reads the macOS Fn key action for the settings warning
     ├── overlay.rs                               # native overlay state controller and notices
     ├── tray.rs                                  # tray icon/menu, including the Bangla setup warning
@@ -135,11 +136,13 @@ Important behavior:
 
 Do not replace the local `TranscribeAction` path when changing Bangla behavior. Keep the mode branch isolated.
 
-### Double-tap Fn (macOS)
+### Double-tap and triple-tap Fn (macOS)
 
-`settings.rs::DoubleTapFn` (`off` by default, `local`, or `bangla`) selects which existing binding a double tap starts. `shortcut/double_tap.rs` runs an observe-only `handy_keys::KeyboardListener` while the setting is on and the HandyKeys implementation is active; `reconcile` starts or stops it at startup, when the setting changes, and when the keyboard implementation changes. `HotkeyManager` cannot be used because it does not report other keys, which are needed to reject Fn+Delete, Fn+Arrow, and typing between taps. Key identity is never logged.
+`settings.rs::DoubleTapFn` (`off` by default, `local`, `bangla`, or `local_and_bangla`) selects which existing binding the taps start. With `local_and_bangla`, a double tap starts local and a triple tap starts Bangla; a double tap then waits `TRIPLE_TAP_GAP` for a possible third tap. The single-route choices never wait. `shortcut/double_tap.rs` runs an observe-only `handy_keys::KeyboardListener` while the setting is on and the HandyKeys implementation is active; `reconcile` starts or stops it at startup, when the setting changes, and when the keyboard implementation changes. `HotkeyManager` cannot be used because it does not report other keys, which are needed to reject Fn+Delete, Fn+Arrow, and typing between taps. Key identity is never logged.
 
-The detector sends `Single` or `Double` gestures to the coordinator's `Tap` command, which bypasses the push-to-talk setting. A double tap starts only from idle. A single tap stops only a recording that a double tap started, and is ignored for the first 500 ms so a triple tap does not stop it. Taps are ignored while a shortcut is being recorded in settings.
+To change how quick the taps must be, edit the numbers in `shortcut/tap_timing.rs`; the tests are written relative to them.
+
+The detector sends `Single`, `Double`, or `Triple` gestures to the coordinator's `Tap` command, which bypasses the push-to-talk setting. Double and triple taps start only from idle. A single tap stops only a recording that taps started. Short guards ignore a stop right after a start and a start right after a stop, so extra taps do not undo either. Taps are ignored while a shortcut is being recorded in settings.
 
 Because Kotha only observes Fn, macOS still runs its own "Press 🌐 key to" action on every tap. `shortcut/fn_key.rs` reads that choice (`AppleFnUsageType` in `com.apple.HIToolbox`) and never changes it. While the double tap is on, `FnKeyWarning.tsx` warns unless the value is Do Nothing, links to Keyboard settings, and rechecks when the window regains focus. An unset value counts as a clash because macOS then picks an action. Other dictation apps that use Fn are not detected.
 
@@ -276,7 +279,7 @@ Escape while capture is still active does not enter `stop_bangla_recording`; `ut
 
 `BanglaRecordingStart` is transient in-flight state, not a retained diagnostic. It records a unique session ID, binding ID, capture start instant, and STT provider/model/mode selected at hotkey press, then is atomically consumed by release, deadline, or cancellation. The session ID makes an expired timer harmless after cancellation or a later recording. Streaming diagnostics therefore report the configuration actually used to open the WebSocket even if settings change during capture; a successful streaming-to-batch fallback reports the release-time configuration used by the final batch request.
 
-`src-tauri/src/overlay.rs::show_romanizing_overlay` emits the `romanizing` overlay state. `src/overlay/RecordingOverlay.tsx` maps it to `overlay.romanizing`. After the two-minute deadline, `show_limit_reached_overlay` replaces the "Transcribing..." label with `overlay.limitReached` (`limit_reached` state), whichever shortcut started the recording. The tray continues to use the shared `Recording`, `Transcribing`, and `Idle` states.
+`src-tauri/src/overlay.rs::show_romanizing_overlay` emits the `romanizing` overlay state. `src/overlay/RecordingOverlay.tsx` maps it to `overlay.romanizing`. The `show-overlay` event carries the state and the route language set by `show_recording_overlay` or `show_streaming_overlay`; the pill shows it as EN or BN beside the dot or spinner. After the two-minute deadline, `show_limit_reached_overlay` replaces the "Transcribing..." label with `overlay.limitReached` (`limit_reached` state), whichever shortcut started the recording. The tray continues to use the shared `Recording`, `Transcribing`, and `Idle` states.
 
 ### Visible outcomes while the settings window is closed
 
@@ -380,7 +383,7 @@ Relevant Rust tests live beside the code:
 - `bangla_notice.rs`: notice mapping for every STT and Romanization error, setup-problem classification, silent cancellation, and that every notice key exists in the English translation resource.
 - `settings.rs`: Bangla binding/default migration, persisted Romanization opt-out, and provider maps without overwriting configured values.
 - `transcription_mode.rs` and `transcription_coordinator.rs`: Bangla mode identity, PTT/release behavior, and which recordings an Fn tap may start or stop.
-- `shortcut/double_tap.rs`: tap timing, Fn combinations, typing between taps, and missed-event recovery.
+- `shortcut/double_tap.rs`: single, double, and triple tap timing, Fn combinations, typing between taps, and missed-event recovery.
 - `shortcut/fn_key.rs`: mapping of known, unset, and unknown macOS Fn key values.
 - `actions.rs`: cancellation helper, session-scoped deadline matching, overlay behavior, and stable diagnostic outcome categorization.
 

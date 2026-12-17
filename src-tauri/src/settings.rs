@@ -317,7 +317,7 @@ pub enum BanglaSttMode {
     Streaming,
 }
 
-/// Route started by double-tapping Fn (macOS only). Off by default because
+/// Routes started by tapping Fn two or three times (macOS only). Off by default because
 /// other dictation apps and macOS itself may already use the Fn key.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
 #[serde(rename_all = "snake_case")]
@@ -326,15 +326,30 @@ pub enum DoubleTapFn {
     Off,
     Local,
     Bangla,
+    /// Double tap for local, triple tap for Bangla.
+    LocalAndBangla,
 }
 
 impl DoubleTapFn {
-    /// The transcription binding whose route this choice uses.
-    pub(crate) fn binding_id(self) -> Option<&'static str> {
+    /// The transcription binding whose route a double tap starts.
+    pub(crate) fn double_tap_binding(self) -> Option<&'static str> {
         match self {
             Self::Off => None,
-            Self::Local => Some(crate::transcription_mode::TRANSCRIBE_BINDING_ID),
+            Self::Local | Self::LocalAndBangla => {
+                Some(crate::transcription_mode::TRANSCRIBE_BINDING_ID)
+            }
             Self::Bangla => Some(crate::transcription_mode::TRANSCRIBE_BANGLA_ROMANIZED_BINDING_ID),
+        }
+    }
+
+    /// The transcription binding whose route a triple tap starts. When set, a
+    /// double tap waits briefly for a possible third tap.
+    pub(crate) fn triple_tap_binding(self) -> Option<&'static str> {
+        match self {
+            Self::LocalAndBangla => {
+                Some(crate::transcription_mode::TRANSCRIBE_BANGLA_ROMANIZED_BINDING_ID)
+            }
+            Self::Off | Self::Local | Self::Bangla => None,
         }
     }
 }
@@ -1372,16 +1387,21 @@ mod tests {
         let legacy: AppSettings = serde_json::from_value(serde_json::json!({}))
             .expect("a legacy store should load with the double tap off");
         assert_eq!(legacy.double_tap_fn, DoubleTapFn::Off);
-        assert_eq!(DoubleTapFn::Off.binding_id(), None);
+        assert_eq!(DoubleTapFn::Off.double_tap_binding(), None);
+        assert_eq!(DoubleTapFn::Off.triple_tap_binding(), None);
 
-        for (value, binding_id) in [
-            ("local", "transcribe"),
-            ("bangla", "transcribe_bangla_romanized"),
+        let local = Some("transcribe");
+        let bangla = Some("transcribe_bangla_romanized");
+        for (value, double, triple) in [
+            ("local", local, None),
+            ("bangla", bangla, None),
+            ("local_and_bangla", local, bangla),
         ] {
             let settings: AppSettings =
                 serde_json::from_value(serde_json::json!({ "double_tap_fn": value }))
                     .expect("the selected route should deserialize");
-            assert_eq!(settings.double_tap_fn.binding_id(), Some(binding_id));
+            assert_eq!(settings.double_tap_fn.double_tap_binding(), double);
+            assert_eq!(settings.double_tap_fn.triple_tap_binding(), triple);
         }
     }
 

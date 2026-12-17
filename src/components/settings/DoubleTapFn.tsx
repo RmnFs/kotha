@@ -12,7 +12,7 @@ interface DoubleTapFnProps {
   grouped?: boolean;
 }
 
-/** Chooses what double-tapping Fn records. Render on macOS only. */
+/** Chooses what tapping Fn two or three times records. Render on macOS only. */
 export const DoubleTapFn: React.FC<DoubleTapFnProps> = React.memo(
   ({ descriptionMode = "tooltip", grouped = false }) => {
     const { t } = useTranslation();
@@ -46,6 +46,10 @@ export const DoubleTapFn: React.FC<DoubleTapFnProps> = React.memo(
       {
         value: "bangla",
         label: t("settings.general.doubleTapFn.options.bangla"),
+      },
+      {
+        value: "local_and_bangla",
+        label: t("settings.general.doubleTapFn.options.localAndBangla"),
       },
     ];
 

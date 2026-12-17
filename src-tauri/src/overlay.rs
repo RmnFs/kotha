@@ -2,6 +2,7 @@ use crate::input;
 use crate::settings;
 use crate::settings::{OverlayPosition, OverlayStyle};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
 
@@ -492,6 +493,30 @@ fn overlay_generation_unchanged(expected: u64) -> bool {
     current_overlay_generation() == expected
 }
 
+/// Route shown as a short label (EN or BN) on the recording pill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub enum OverlayLanguage {
+    #[serde(rename = "en")]
+    English,
+    #[serde(rename = "bn")]
+    Bangla,
+}
+
+/// Route of the latest recording. Set when its overlay first appears and
+/// reused by the working states that follow.
+static OVERLAY_LANGUAGE: Mutex<OverlayLanguage> = Mutex::new(OverlayLanguage::English);
+
+/// Payload of the `show-overlay` event.
+#[derive(Clone, Debug, serde::Serialize)]
+struct ShowOverlayEvent<'a> {
+    state: &'a str,
+    language: OverlayLanguage,
+}
+
+fn set_overlay_language(language: OverlayLanguage) {
+    *OVERLAY_LANGUAGE.lock().unwrap_or_else(|e| e.into_inner()) = language;
+}
+
 /// Visual tone of a short overlay notice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -645,17 +670,20 @@ fn show_overlay_state_on_main(app_handle: &AppHandle, state: &str) {
             );
         }
 
-        let _ = overlay_window.emit("show-overlay", state);
+        let language = *OVERLAY_LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = overlay_window.emit("show-overlay", ShowOverlayEvent { state, language });
     }
 }
 
 /// Shows the recording overlay window with fade-in animation
-pub fn show_recording_overlay(app_handle: &AppHandle) {
+pub fn show_recording_overlay(app_handle: &AppHandle, language: OverlayLanguage) {
+    set_overlay_language(language);
     show_overlay_state(app_handle, "recording");
 }
 
 /// Shows the larger streaming overlay that displays live transcription text
-pub fn show_streaming_overlay(app_handle: &AppHandle) {
+pub fn show_streaming_overlay(app_handle: &AppHandle, language: OverlayLanguage) {
+    set_overlay_language(language);
     show_overlay_state(app_handle, "streaming");
 }
 

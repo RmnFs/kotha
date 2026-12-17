@@ -1,6 +1,7 @@
 use crate::actions::ACTION_MAP;
 use crate::managers::audio::AudioRecordingManager;
 use crate::shortcut::double_tap::TapGesture;
+use crate::shortcut::tap_timing::{IGNORE_START_AFTER_STOP, IGNORE_STOP_AFTER_START};
 use crate::transcription_mode::is_transcription_binding;
 use log::{debug, error, warn};
 use std::sync::mpsc::{self, Sender};
@@ -11,9 +12,6 @@ use tauri::{AppHandle, Manager};
 
 const DEBOUNCE: Duration = Duration::from_millis(30);
 const RELEASE_GRACE: Duration = Duration::from_millis(50);
-/// Single taps this soon after a double tap started recording are treated as
-/// part of the same gesture (e.g. a triple tap) and do not stop it.
-const TAP_START_GUARD: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PttAction {
@@ -30,13 +28,19 @@ enum TapAction {
 }
 
 /// Decide what an Fn tap does. `tap_recording_age` is the age of the active
-/// recording if a double tap started it; taps never affect other recordings.
-fn classify_tap(gesture: TapGesture, idle: bool, tap_recording_age: Option<Duration>) -> TapAction {
+/// recording if taps started it; taps never affect other recordings.
+/// `since_tap_stop` is the time since a tap last stopped one.
+fn classify_tap(
+    gesture: TapGesture,
+    idle: bool,
+    tap_recording_age: Option<Duration>,
+    since_tap_stop: Option<Duration>,
+) -> TapAction {
+    let just_started = tap_recording_age.is_some_and(|age| age < IGNORE_STOP_AFTER_START);
+    let just_stopped = since_tap_stop.is_some_and(|age| age < IGNORE_START_AFTER_STOP);
     match gesture {
-        TapGesture::Double if idle => TapAction::Start,
-        TapGesture::Single if tap_recording_age.is_some_and(|age| age >= TAP_START_GUARD) => {
-            TapAction::Stop
-        }
+        TapGesture::Double | TapGesture::Triple if idle && !just_stopped => TapAction::Start,
+        TapGesture::Single if tap_recording_age.is_some() && !just_started => TapAction::Stop,
         _ => TapAction::Ignore,
     }
 }
@@ -55,9 +59,9 @@ enum Command {
         is_pressed: bool,
         push_to_talk: bool,
     },
-    /// Fn tap gesture. `binding_id` is the route a double tap should start.
+    /// Fn tap gesture. `binding_id` is the route it should start, if any.
     Tap {
-        binding_id: &'static str,
+        binding_id: Option<&'static str>,
         source: &'static str,
         gesture: TapGesture,
     },
@@ -146,9 +150,10 @@ impl TranscriptionCoordinator {
                 let mut last_press: Option<Instant> = None;
                 let mut pending_release: Option<PendingRelease> = None;
                 let mut suppressed_until_release: Option<String> = None;
-                // When the active recording was started by a double tap. Only
-                // meaningful while `stage` is Recording.
+                // When Fn taps started the active recording. Only meaningful
+                // while `stage` is Recording.
                 let mut tap_started_at: Option<Instant> = None;
+                let mut tap_stopped_at: Option<Instant> = None;
 
                 loop {
                     let cmd = if let Some(pending) = &pending_release {
@@ -283,16 +288,20 @@ impl TranscriptionCoordinator {
                                 gesture,
                                 matches!(stage, Stage::Idle),
                                 tap_recording_age,
+                                tap_stopped_at.map(|stopped| stopped.elapsed()),
                             ) {
                                 TapAction::Start => {
-                                    start(&app, &mut stage, binding_id, source);
-                                    tap_started_at = Some(Instant::now());
+                                    if let Some(binding_id) = binding_id {
+                                        start(&app, &mut stage, binding_id, source);
+                                        tap_started_at = Some(Instant::now());
+                                    }
                                 }
                                 TapAction::Stop => {
                                     // Stop the route that is recording, even if
                                     // the setting changed in the meantime.
                                     if let Some(id) = recording_binding {
                                         pending_release = None;
+                                        tap_stopped_at = Some(Instant::now());
                                         stop(&app, &mut stage, &id, source);
                                     }
                                 }
@@ -321,7 +330,7 @@ impl TranscriptionCoordinator {
                             // grace window when the deadline arrives. In that
                             // case no future release event is coming, so do not
                             // leave the binding suppressed after processing.
-                            // A double-tap recording has no held key at all.
+                            // A recording started by Fn taps has no held key at all.
                             let suppress_until_release = should_suppress_after_limit(
                                 push_to_talk && tap_started_at.is_none(),
                                 pending_release
@@ -381,10 +390,10 @@ impl TranscriptionCoordinator {
         }
     }
 
-    /// Send an Fn tap gesture. `binding_id` is the route a double tap starts.
+    /// Send an Fn tap gesture. `binding_id` is the route it should start, if any.
     pub(crate) fn send_tap(
         &self,
-        binding_id: &'static str,
+        binding_id: Option<&'static str>,
         source: &'static str,
         gesture: TapGesture,
     ) {
@@ -519,45 +528,47 @@ mod tests {
         assert!(!should_suppress_after_limit(false, None, binding));
     }
 
+    const LONG_AGO: Option<Duration> = Some(Duration::from_secs(60));
+
     #[test]
-    fn double_tap_starts_only_when_idle() {
-        assert_eq!(
-            classify_tap(TapGesture::Double, true, None),
-            TapAction::Start
-        );
-        // Processing, or a recording started by another shortcut.
-        assert_eq!(
-            classify_tap(TapGesture::Double, false, None),
-            TapAction::Ignore
-        );
-        assert_eq!(
-            classify_tap(TapGesture::Double, false, Some(Duration::from_secs(5))),
-            TapAction::Ignore
-        );
+    fn double_and_triple_taps_start_only_when_idle() {
+        for gesture in [TapGesture::Double, TapGesture::Triple] {
+            for since_tap_stop in [None, LONG_AGO] {
+                assert_eq!(
+                    classify_tap(gesture, true, None, since_tap_stop),
+                    TapAction::Start
+                );
+            }
+            // Processing, or a recording started by another shortcut or by taps.
+            for tap_recording_age in [None, LONG_AGO] {
+                assert_eq!(
+                    classify_tap(gesture, false, tap_recording_age, None),
+                    TapAction::Ignore
+                );
+            }
+        }
     }
 
     #[test]
-    fn single_tap_stops_only_recordings_a_double_tap_started() {
-        assert_eq!(
-            classify_tap(TapGesture::Single, false, Some(Duration::from_secs(5))),
-            TapAction::Stop
-        );
-        assert_eq!(
-            classify_tap(TapGesture::Single, false, None),
-            TapAction::Ignore
-        );
-        assert_eq!(
-            classify_tap(TapGesture::Single, true, None),
-            TapAction::Ignore
-        );
+    fn single_tap_stops_only_recordings_that_taps_started() {
+        let stop = |idle, age| classify_tap(TapGesture::Single, idle, age, None);
+        assert_eq!(stop(false, LONG_AGO), TapAction::Stop);
+        assert_eq!(stop(false, None), TapAction::Ignore);
+        assert_eq!(stop(true, None), TapAction::Ignore);
     }
 
     #[test]
-    fn triple_tap_does_not_stop_the_recording_it_started() {
+    fn extra_taps_do_not_undo_a_start_or_stop() {
         assert_eq!(
-            classify_tap(TapGesture::Single, false, Some(Duration::from_millis(200))),
+            classify_tap(TapGesture::Single, false, Some(Duration::ZERO), None),
             TapAction::Ignore
         );
+        for gesture in [TapGesture::Double, TapGesture::Triple] {
+            assert_eq!(
+                classify_tap(gesture, true, None, Some(Duration::ZERO)),
+                TapAction::Ignore
+            );
+        }
     }
 
     #[test]

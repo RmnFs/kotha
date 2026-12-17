@@ -30,7 +30,7 @@ use crate::transcription_mode::{
 use crate::tray::{change_tray_icon, TrayIconState};
 use crate::utils::{
     self, show_limit_reached_overlay, show_processing_overlay, show_recording_overlay,
-    show_romanizing_overlay, show_transcribing_overlay,
+    show_romanizing_overlay, show_transcribing_overlay, OverlayLanguage,
 };
 use crate::TranscriptionCoordinator;
 use ferrous_opencc::{config::BuiltinConfig, OpenCC};
@@ -405,7 +405,9 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
     // Bangla does not expose provider partials in this checkpoint, so both
     // cloud modes use the existing compact recording overlay.
     match settings.overlay_style {
-        OverlayStyle::Live | OverlayStyle::Minimal => show_recording_overlay(app),
+        OverlayStyle::Live | OverlayStyle::Minimal => {
+            show_recording_overlay(app, OverlayLanguage::Bangla)
+        }
         OverlayStyle::None => {}
     }
 
@@ -1429,8 +1431,12 @@ impl ShortcutAction for TranscribeAction {
         // pill instead of an oversized transparent live window.
         let overlay_started = Instant::now();
         match settings.overlay_style {
-            OverlayStyle::Live if model_supports_streaming => utils::show_streaming_overlay(app),
-            OverlayStyle::Live | OverlayStyle::Minimal => show_recording_overlay(app),
+            OverlayStyle::Live if model_supports_streaming => {
+                utils::show_streaming_overlay(app, OverlayLanguage::English)
+            }
+            OverlayStyle::Live | OverlayStyle::Minimal => {
+                show_recording_overlay(app, OverlayLanguage::English)
+            }
             OverlayStyle::None => {} // show_overlay_state no-ops on None anyway
         }
         // Everything above runs before capture can begin, so each span here is

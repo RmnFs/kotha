@@ -124,7 +124,7 @@ All shortcuts are configurable in Settings.
 
 Enable push-to-talk if you prefer holding the shortcut for the duration of a recording. Otherwise, press once to start and once to stop.
 
-On macOS, **Settings → General → Double-Tap Fn** adds hands-free recording: tap Fn twice to start and once to stop, for either local or Bangla transcription. It is off by default. Kotha warns you there if macOS also uses the Fn key; to fix it, set **Press 🌐 key to** to **Do Nothing** in macOS Keyboard settings, and turn off double-tap Fn in other dictation apps.
+On macOS, **Settings → General → Double-Tap Fn** adds hands-free recording: tap Fn twice to start and once to stop, for either local or Bangla transcription. Choose **English + Bangla** to use both: two taps for local, three for Bangla. The recording pill shows **EN** or **BN**. It is off by default. Kotha warns you there if macOS also uses the Fn key; to fix it, set **Press 🌐 key to** to **Do Nothing** in macOS Keyboard settings, and turn off double-tap Fn in other dictation apps.
 
 ### Configure the Bangla workflow
 
