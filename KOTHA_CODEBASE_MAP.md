@@ -261,7 +261,7 @@ The timeout is user-configurable from 5 to 120 seconds, defaulting to 45. Models
 
 ## 7. Orchestration, paste, errors, and UI
 
-`actions.rs::stop_bangla_recording` is entered by a hotkey release or the two-minute safety deadline. It first atomically consumes the matching `BanglaRecordingStart`, so only one racing stop source can affect UI state or start processing. A deadline stop skips the optional trailing recording buffer and trims a possible scheduler/drain boundary frame to the two-minute sample cap. It then owns this exact ordering:
+`actions.rs::stop_bangla_recording` is entered by a hotkey release or the two-minute safety deadline. It first atomically consumes the matching `BanglaRecordingStart`, so only one racing stop source can affect UI state or start processing. A deadline stop skips the optional trailing recording buffer. Every stop trims the audio to the two-minute sample cap, because the recorder drain can add a few frames past it. It then owns this exact ordering:
 
 1. Stop the shared recorder and return to idle without a network request if it produces no samples or was cancelled.
 2. Construct `RecordedAudio`; empty/oversized audio emits a transcription error and stops.
@@ -269,7 +269,7 @@ The timeout is user-configurable from 5 to 120 seconds, defaulting to 45. Models
 4. Accept exactly one validated `BanglaTranscript`; on terminal STT failure, emit `bangla-transcription-error` and do not call an LLM or paste.
 5. On a verified STT result with Romanization disabled, invoke `schedule_bangla_paste` with raw Bangla text and skip the LLM stage entirely.
 6. With Romanization enabled, call `show_romanizing_overlay`, construct `RomanizationInput`, then call `romanize_bangla` through the same cancellation guard.
-7. On Romanization success, `schedule_bangla_paste` invokes the existing `utils::paste` on the main thread.
+7. On Romanization success, `schedule_bangla_paste` invokes the existing `utils::paste` on a worker thread; only the key injection hops to the main thread. If a new recording starts while the paste runs (`RECORDING_SESSION` changed), the old paste leaves the overlay and tray alone.
 8. On a non-cancellation Romanization failure, emit `bangla-romanization-error` and invoke `schedule_bangla_paste` with the already verified raw Bangla text.
 9. On cancellation during any stage, suppress output and reset overlay/tray. `FinishGuard` still releases coordinator processing state.
 
@@ -360,7 +360,7 @@ Implement `BanglaTranscriptionProvider` in `src-tauri/src/bangla_transcription/`
 
 ### Change fallback, cancellation, paste, or phases
 
-Begin with `actions.rs::{stop_bangla_recording, complete_unless_cancelled, schedule_bangla_paste}`. Preserve all terminal paths: overlay/tray cleanup, coordinator `FinishGuard`, and cancellation checks before main-thread paste. Every non-cancelled failure path must end in `show_bangla_notice` (or `finish_with_stt_failure_notice`) rather than a bare overlay hide. A new error code needs a row in `bangla_notice.rs` and an `overlay.notice.*` string; the notice test fails otherwise. Update `App.tsx`, the English resource, and `RecordingOverlay.tsx` together if event codes or states change.
+Begin with `actions.rs::{stop_bangla_recording, complete_unless_cancelled, schedule_bangla_paste}`. Preserve all terminal paths: overlay/tray cleanup, coordinator `FinishGuard`, and cancellation checks before the paste thread pastes. Every non-cancelled failure path must end in `show_bangla_notice` (or `finish_with_stt_failure_notice`) rather than a bare overlay hide. A new error code needs a row in `bangla_notice.rs` and an `overlay.notice.*` string; the notice test fails otherwise. Update `App.tsx`, the English resource, and `RecordingOverlay.tsx` together if event codes or states change.
 
 ### Change the Bangla hotkey or mode routing
 

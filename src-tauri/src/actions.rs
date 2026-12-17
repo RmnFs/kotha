@@ -44,6 +44,11 @@ use std::time::{Duration, Instant};
 use tauri::Manager;
 use tauri::{AppHandle, Emitter};
 
+/// Bumped each time a recording takes over the tray and overlay. A paste still
+/// finishing for an earlier recording compares against it, so its cleanup does
+/// not hide the new recording's overlay or reset its tray icon.
+static RECORDING_SESSION: AtomicU64 = AtomicU64::new(0);
+
 const CANCELLATION_POLL_INTERVAL: Duration = Duration::from_millis(25);
 const MAX_BANGLA_RECORDING_DURATION: Duration = Duration::from_secs(2 * 60);
 
@@ -378,6 +383,7 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
         }
     });
 
+    RECORDING_SESSION.fetch_add(1, Ordering::SeqCst);
     change_tray_icon(app, TrayIconState::Recording);
 
     let settings = get_settings(app);
@@ -900,6 +906,15 @@ fn should_romanize_bangla(settings: &AppSettings) -> bool {
     settings.bangla_romanization_enabled
 }
 
+/// Paste on a worker thread. Pasting sleeps between steps, and a paste into
+/// Kotha's own windows needs the main thread free to land.
+fn spawn_paste_thread(paste: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("paste".into())
+        .spawn(paste)
+        .map(|_| ())
+}
+
 fn schedule_bangla_paste(
     app: &AppHandle,
     recording_manager: Arc<AudioRecordingManager>,
@@ -914,7 +929,10 @@ fn schedule_bangla_paste(
     let paste_scheduled_at = Instant::now();
     let latency_for_paste = latency.clone();
     let latency_for_schedule_failure = latency;
-    if let Err(error) = app.run_on_main_thread(move || {
+    // Read before the paste thread exists, and so before the next recording can
+    // start.
+    let session = RECORDING_SESSION.load(Ordering::SeqCst);
+    if let Err(error) = spawn_paste_thread(move || {
         if recording_manager.was_cancelled_since(cancel_generation) {
             let mut latency = latency_for_paste;
             latency.set_error("cancelled");
@@ -952,15 +970,26 @@ fn schedule_bangla_paste(
                 notice = Some(PASTE_FAILED_NOTICE);
             }
         }
+        // A new recording may have started while this paste ran. The overlay and
+        // tray icon then belong to it, so only the setup warning is updated.
+        let owns_ui = RECORDING_SESSION.load(Ordering::SeqCst) == session;
         match notice {
-            Some(notice) => show_bangla_notice(&app_for_paste, notice),
+            Some(notice) if owns_ui => show_bangla_notice(&app_for_paste, notice),
+            Some(notice) if notice.setup_problem => {
+                utils::set_bangla_setup_warning(&app_for_paste, true);
+            }
+            Some(_) => {}
             None => {
                 // Both stages worked, so any earlier setup problem is fixed.
                 utils::set_bangla_setup_warning(&app_for_paste, false);
-                utils::hide_recording_overlay(&app_for_paste);
+                if owns_ui {
+                    utils::hide_recording_overlay(&app_for_paste);
+                }
             }
         }
-        change_tray_icon(&app_for_paste, TrayIconState::Idle);
+        if owns_ui {
+            change_tray_icon(&app_for_paste, TrayIconState::Idle);
+        }
     }) {
         error!("Failed to schedule Bangla paste: {error}");
         let mut latency = latency_for_schedule_failure;
@@ -1405,6 +1434,7 @@ impl ShortcutAction for TranscribeAction {
         }
 
         let binding_id = binding_id.to_string();
+        RECORDING_SESSION.fetch_add(1, Ordering::SeqCst);
         let tray_started = Instant::now();
         change_tray_icon(app, TrayIconState::Recording);
         let tray_elapsed = tray_started.elapsed();
@@ -1723,7 +1753,10 @@ impl ShortcutAction for TranscribeAction {
                                 let paste_time = Instant::now();
                                 let final_text = processed.final_text;
                                 let rm_for_paste = Arc::clone(&rm);
-                                ah.run_on_main_thread(move || {
+                                // Read before the paste thread exists, and so
+                                // before the next recording can start.
+                                let session = RECORDING_SESSION.load(Ordering::SeqCst);
+                                spawn_paste_thread(move || {
                                     if rm_for_paste.was_cancelled_since(cancel_generation) {
                                         debug!("Transcription operation cancelled before paste");
                                         utils::hide_recording_overlay(&ah_clone);
@@ -1741,11 +1774,15 @@ impl ShortcutAction for TranscribeAction {
                                             let _ = ah_clone.emit("paste-error", ());
                                         }
                                     }
-                                    utils::hide_recording_overlay(&ah_clone);
-                                    change_tray_icon(&ah_clone, TrayIconState::Idle);
+                                    // A new recording may have started while
+                                    // this paste ran; the UI is now its.
+                                    if RECORDING_SESSION.load(Ordering::SeqCst) == session {
+                                        utils::hide_recording_overlay(&ah_clone);
+                                        change_tray_icon(&ah_clone, TrayIconState::Idle);
+                                    }
                                 })
                                 .unwrap_or_else(|e| {
-                                    error!("Failed to run paste on main thread: {:?}", e);
+                                    error!("Failed to start the paste thread: {:?}", e);
                                     utils::hide_recording_overlay(&ah);
                                     change_tray_icon(&ah, TrayIconState::Idle);
                                 });
