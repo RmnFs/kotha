@@ -23,7 +23,7 @@ Kotha is a Tauri 2 desktop application:
 - `src-tauri/src/`: Rust application, audio, transcription, Bangla, shortcuts, paste, tray, and storage logic.
 - `src-tauri/src/catalog/catalog.json`: model catalog compiled into the app.
 - `src/bindings.ts`: generated Tauri-Specta commands, events, and types.
-- `KOTHA_CODEBASE_MAP.md`: detailed Bangla transcription and Romanization contracts.
+- `KOTHA_CODEBASE_MAP.md`: detailed contracts for Bangla transcription, Romanization, Fn taps, the Escape shortcut, pasting, and fixes taken from Handy.
 
 The main pipeline is audio → voice activity detection → transcription → optional post-processing or Romanization → clipboard/paste. Preserve cancellation, raw-Bangla fallback, focus behavior, privacy boundaries, and single-instance CLI routing.
 
