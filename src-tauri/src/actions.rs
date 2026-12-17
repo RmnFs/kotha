@@ -4,15 +4,16 @@ use crate::audio_feedback::{play_feedback_sound, play_feedback_sound_blocking, S
 use crate::audio_toolkit::{is_microphone_access_denied, is_no_input_device_error, VadPolicy};
 use crate::bangla_diagnostics::{self, BanglaDiagnostic, BanglaDiagnosticOutcomeCategory};
 use crate::bangla_notice::{
-    recording_start_notice, romanization_fallback_notice, stt_failure_notice, BanglaNotice,
-    PASTE_FAILED_COPIED_NOTICE, PASTE_FAILED_NOTICE,
+    recording_start_notice, romanization_fallback_notice, romanization_setup_notice,
+    stt_failure_notice, BanglaNotice, PASTE_FAILED_COPIED_NOTICE, PASTE_FAILED_NOTICE,
 };
 use crate::bangla_romanization::{
-    romanize_bangla, RomanizationDiagnostics, RomanizationError, RomanizationInput,
+    check_romanization_setup, romanize_bangla, RomanizationDiagnostics, RomanizationError,
+    RomanizationInput,
 };
 use crate::bangla_transcription::{
-    transcribe_bangla, BanglaStreamingManager, CancellationContext, CloudTranscriptionError,
-    RecordedAudio, MAX_BANGLA_AUDIO_SAMPLES,
+    check_bangla_stt_setup, transcribe_bangla, BanglaStreamingManager, CancellationContext,
+    CloudTranscriptionError, RecordedAudio, MAX_BANGLA_AUDIO_SAMPLES,
 };
 use crate::managers::audio::AudioRecordingManager;
 use crate::managers::history::HistoryManager;
@@ -371,6 +372,18 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
         binding_id
     );
 
+    let settings = get_settings(app);
+    // Nothing can be transcribed without this, so say why now instead of
+    // after up to two minutes of talking.
+    if let Err(error) = check_bangla_stt_setup(&settings) {
+        emit_bangla_transcription_error(app, error);
+        finish_with_stt_failure_notice(app, error);
+        let mut latency = BanglaLatency::new(settings.debug_mode, &settings, None, Instant::now());
+        latency.set_error(error.event_code());
+        latency.finish(app, "setup_incomplete", 0, 0);
+        return;
+    }
+
     let rm = app.state::<Arc<AudioRecordingManager>>();
 
     // VAD remains useful for the shared capture path. Unlike the local action,
@@ -386,7 +399,6 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
     RECORDING_SESSION.fetch_add(1, Ordering::SeqCst);
     change_tray_icon(app, TrayIconState::Recording);
 
-    let settings = get_settings(app);
     // Clear a timestamp from a cancelled or failed previous attempt before
     // this recording has a chance to become active.
     *BANGLA_RECORDING_START.lock().unwrap() = None;
@@ -409,12 +421,27 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
     };
 
     // Bangla does not expose provider partials in this checkpoint, so both
-    // cloud modes use the existing compact recording overlay.
-    match settings.overlay_style {
-        OverlayStyle::Live | OverlayStyle::Minimal => {
-            show_recording_overlay(app, OverlayLanguage::Bangla)
+    // cloud modes use the existing compact recording overlay. Without a working
+    // LLM setup the recording is still useful, but say first that it will
+    // paste plain Bangla.
+    let romanization_setup = if should_romanize_bangla(&settings) {
+        check_romanization_setup(&settings)
+    } else {
+        Ok(())
+    };
+    match romanization_setup {
+        Ok(()) => show_recording_overlay(app, OverlayLanguage::Bangla),
+        Err(error) => {
+            let notice = romanization_setup_notice(error);
+            utils::show_notice_then_recording_overlay(
+                app,
+                notice.kind,
+                notice.message_key,
+                notice.duration,
+                OverlayLanguage::Bangla,
+            );
+            utils::set_bangla_setup_warning(app, true);
         }
-        OverlayStyle::None => {}
     }
 
     // Start the wall-clock safety budget before asking the recorder to begin.

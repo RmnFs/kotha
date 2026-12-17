@@ -479,18 +479,15 @@ pub fn create_recording_overlay(app_handle: &AppHandle) {
     }
 }
 
-/// Incremented every time the overlay is shown. A delayed hide (the fade-out
-/// in `hide_recording_overlay` or a notice's auto-hide) records the value it
-/// saw and only hides the window if nothing has been shown since, so a stale
-/// timer can never hide a newer recording's overlay.
+/// Incremented every time the overlay is shown or hidden. A delayed change
+/// (the fade-out in `hide_recording_overlay`, a notice's auto-hide, or the
+/// switch from a notice to the recording pill) records the value it saw and
+/// only acts if nothing has happened since, so a stale timer can never hide a
+/// newer recording's overlay or bring back one that was cancelled.
 static OVERLAY_GENERATION: AtomicU64 = AtomicU64::new(0);
 
-fn current_overlay_generation() -> u64 {
-    OVERLAY_GENERATION.load(Ordering::SeqCst)
-}
-
 fn overlay_generation_unchanged(expected: u64) -> bool {
-    current_overlay_generation() == expected
+    OVERLAY_GENERATION.load(Ordering::SeqCst) == expected
 }
 
 /// Route shown as a short label (EN or BN) on the recording pill.
@@ -551,6 +548,59 @@ pub fn show_overlay_notice(
         return;
     }
 
+    let generation = emit_overlay_notice(app_handle, kind, message_key);
+    let handle = app_handle.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(duration);
+        if overlay_generation_unchanged(generation) {
+            hide_recording_overlay(&handle);
+        }
+    });
+}
+
+/// Show a one-line notice as a recording starts, then switch to the normal
+/// recording pill after `duration`, unless the recording has already been
+/// stopped or cancelled. Does nothing when the overlay style is None.
+pub fn show_notice_then_recording_overlay(
+    app_handle: &AppHandle,
+    kind: OverlayNoticeKind,
+    message_key: &'static str,
+    duration: std::time::Duration,
+    language: OverlayLanguage,
+) {
+    set_overlay_language(language);
+    if settings::get_settings(app_handle).overlay_style == OverlayStyle::None {
+        return;
+    }
+
+    let generation = emit_overlay_notice(app_handle, kind, message_key);
+    let handle = app_handle.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(duration);
+        // Claim the overlay in one step, so a cancel at this exact moment
+        // either prevents the switch or hides the pill after it.
+        let claimed = OVERLAY_GENERATION
+            .compare_exchange(
+                generation,
+                generation + 1,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
+            .is_ok();
+        if claimed {
+            let app = handle.clone();
+            let _ =
+                handle.run_on_main_thread(move || show_overlay_state_on_main(&app, "recording"));
+        }
+    });
+}
+
+/// Put a notice on the pill and return the overlay generation it belongs to.
+fn emit_overlay_notice(
+    app_handle: &AppHandle,
+    kind: OverlayNoticeKind,
+    message_key: &'static str,
+) -> u64 {
     let generation = OVERLAY_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     let handle = app_handle.clone();
     let _ = app_handle.run_on_main_thread(move || {
@@ -559,14 +609,7 @@ pub fn show_overlay_notice(
             let _ = overlay_window.emit("overlay-notice", OverlayNoticeEvent { kind, message_key });
         }
     });
-
-    let handle = app_handle.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(duration);
-        if overlay_generation_unchanged(generation) {
-            hide_recording_overlay(&handle);
-        }
-    });
+    generation
 }
 
 fn show_overlay_state(app_handle: &AppHandle, state: &str) {
@@ -766,7 +809,7 @@ pub fn hide_recording_overlay(app_handle: &AppHandle) {
         // Hide the window after a short delay to allow animation to complete,
         // unless the overlay was shown again during the fade-out.
         let window_clone = overlay_window.clone();
-        let generation = current_overlay_generation();
+        let generation = OVERLAY_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(300));
             if overlay_generation_unchanged(generation) {

@@ -21,7 +21,7 @@ mod streaming;
 pub(crate) use streaming::BanglaStreamingManager;
 
 use crate::audio_toolkit::constants::WHISPER_SAMPLE_RATE;
-use crate::settings::AppSettings;
+use crate::settings::{AppSettings, BanglaSttMode};
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
@@ -155,6 +155,24 @@ pub(crate) trait BanglaTranscriptionProvider: Send + Sync {
 /// Dispatch the configured batch provider. This is intentionally separate from
 /// local `TranscriptionManager`: the Bangla mode must never fall back to local
 /// English inference when cloud configuration or a request fails.
+/// Whether the selected provider and transport have everything a request
+/// needs. Reads settings only, so a wrong key is still found after recording.
+pub(crate) fn check_bangla_stt_setup(
+    settings: &AppSettings,
+) -> Result<(), CloudTranscriptionError> {
+    if settings.bangla_stt_provider_id != deepgram::DEEPGRAM_PROVIDER_ID {
+        return Err(CloudTranscriptionError::UnsupportedProvider);
+    }
+    match settings.bangla_stt_mode {
+        BanglaSttMode::Batch => deepgram::request_target(settings).map(|_| ()),
+        BanglaSttMode::Streaming => {
+            deepgram_streaming::DeepgramStreamingConfig::from_settings(settings)
+                .map(|_| ())
+                .map_err(|failure| failure.error)
+        }
+    }
+}
+
 pub(crate) async fn transcribe_bangla(
     audio: RecordedAudio,
     settings: &AppSettings,
@@ -177,6 +195,37 @@ pub(crate) async fn transcribe_bangla(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stt_setup_is_checked_for_both_transports() {
+        use crate::settings::get_default_settings;
+
+        for mode in [BanglaSttMode::Batch, BanglaSttMode::Streaming] {
+            let mut settings = get_default_settings();
+            settings.bangla_stt_mode = mode;
+            assert_eq!(
+                check_bangla_stt_setup(&settings),
+                Err(CloudTranscriptionError::MissingConfiguration)
+            );
+
+            settings
+                .bangla_stt_api_keys
+                .insert("deepgram".into(), "test-key".into());
+            assert_eq!(check_bangla_stt_setup(&settings), Ok(()));
+
+            settings.bangla_stt_endpoint = "not a url".into();
+            assert_eq!(
+                check_bangla_stt_setup(&settings),
+                Err(CloudTranscriptionError::InvalidConfiguration)
+            );
+
+            settings.bangla_stt_provider_id = "unknown".into();
+            assert_eq!(
+                check_bangla_stt_setup(&settings),
+                Err(CloudTranscriptionError::UnsupportedProvider)
+            );
+        }
+    }
 
     #[test]
     fn recorder_audio_is_limited_to_two_minutes() {

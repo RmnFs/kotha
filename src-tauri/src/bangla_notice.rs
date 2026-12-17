@@ -122,6 +122,19 @@ pub(crate) fn romanization_fallback_notice(error: RomanizationError) -> Option<B
     })
 }
 
+/// Romanization cannot run, so this recording will paste plain Bangla. Shown
+/// on the pill as the recording starts.
+pub(crate) fn romanization_setup_notice(error: RomanizationError) -> BanglaNotice {
+    let message_key = match error {
+        RomanizationError::MissingConfiguration => "raw_key_missing",
+        _ => "raw_check_settings",
+    };
+    BanglaNotice {
+        duration: NOTICE_DURATION,
+        ..BanglaNotice::fallback(message_key, true)
+    }
+}
+
 /// The microphone could not be started. `error_type` is the stable
 /// `recording-error` category used by the settings window.
 pub(crate) fn recording_start_notice(error_type: &str) -> BanglaNotice {
@@ -274,6 +287,11 @@ mod tests {
         keys.push(PASTE_FAILED_COPIED_NOTICE.message_key);
         for error_type in ["microphone_permission_denied", "no_input_device", "other"] {
             keys.push(recording_start_notice(error_type).message_key);
+        }
+        for error in ALL_ROMANIZATION_ERRORS {
+            let notice = romanization_setup_notice(error);
+            assert!(notice.setup_problem);
+            keys.push(notice.message_key);
         }
         keys.push("generic_error");
 

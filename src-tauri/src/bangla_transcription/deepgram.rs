@@ -34,33 +34,7 @@ impl BanglaTranscriptionProvider for DeepgramNova3Provider {
                 return Err(CloudTranscriptionError::Cancelled);
             }
 
-            let api_key = settings
-                .bangla_stt_api_keys
-                .get(DEEPGRAM_PROVIDER_ID)
-                .map(String::as_str)
-                .unwrap_or("")
-                .trim();
-            if api_key.is_empty() {
-                return Err(CloudTranscriptionError::MissingConfiguration);
-            }
-
-            let configured_endpoint = settings.bangla_stt_endpoint.trim();
-            let endpoint = if configured_endpoint.is_empty() {
-                DEFAULT_DEEPGRAM_ENDPOINT
-            } else {
-                configured_endpoint
-            };
-            let model = settings
-                .bangla_stt_models
-                .get(DEEPGRAM_PROVIDER_ID)
-                .map(String::as_str)
-                .unwrap_or(DEFAULT_DEEPGRAM_MODEL)
-                .trim();
-            if model.is_empty() {
-                return Err(CloudTranscriptionError::MissingConfiguration);
-            }
-
-            let url = deepgram_url(endpoint, model)?;
+            let (url, api_key) = request_target(settings)?;
             let wav = encode_wav(&audio)?;
             let client = deepgram_client(api_key)?;
 
@@ -89,6 +63,40 @@ impl BanglaTranscriptionProvider for DeepgramNova3Provider {
             extract_transcript(body)
         })
     }
+}
+
+/// The request URL and API key from settings. Also used to check the setup
+/// before recording, so it must not touch the network.
+pub(super) fn request_target(
+    settings: &AppSettings,
+) -> Result<(Url, &str), CloudTranscriptionError> {
+    let api_key = settings
+        .bangla_stt_api_keys
+        .get(DEEPGRAM_PROVIDER_ID)
+        .map(String::as_str)
+        .unwrap_or("")
+        .trim();
+    if api_key.is_empty() {
+        return Err(CloudTranscriptionError::MissingConfiguration);
+    }
+
+    let configured_endpoint = settings.bangla_stt_endpoint.trim();
+    let endpoint = if configured_endpoint.is_empty() {
+        DEFAULT_DEEPGRAM_ENDPOINT
+    } else {
+        configured_endpoint
+    };
+    let model = settings
+        .bangla_stt_models
+        .get(DEEPGRAM_PROVIDER_ID)
+        .map(String::as_str)
+        .unwrap_or(DEFAULT_DEEPGRAM_MODEL)
+        .trim();
+    if model.is_empty() {
+        return Err(CloudTranscriptionError::MissingConfiguration);
+    }
+
+    Ok((deepgram_url(endpoint, model)?, api_key))
 }
 
 fn deepgram_url(endpoint: &str, model: &str) -> Result<Url, CloudTranscriptionError> {

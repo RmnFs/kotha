@@ -891,6 +891,8 @@
       "fallback_rate_limited": "Pasted Bangla · LLM rate limit",
       "fallback_refused": "Pasted Bangla · LLM refused",
       "fallback_error": "Pasted Bangla · LLM error",
+      "raw_key_missing": "Will paste Bangla · no LLM key",
+      "raw_check_settings": "Will paste Bangla · fix LLM setup",
       "paste_failed": "Paste failed",
       "paste_failed_copied": "Paste failed · text copied",
       "mic_denied": "Microphone access denied",

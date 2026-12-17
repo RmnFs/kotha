@@ -234,6 +234,17 @@ pub(crate) trait BanglaRomanizationProvider: Send + Sync {
     ) -> RomanizationFuture<'a>;
 }
 
+/// Whether the selected provider has everything a request needs. Reads
+/// settings only, so a wrong key is still found after recording.
+pub(crate) fn check_romanization_setup(settings: &AppSettings) -> Result<(), RomanizationError> {
+    match settings.bangla_romanization_provider_id.as_str() {
+        provider_id @ (GROQ_PROVIDER_ID | OPENAI_PROVIDER_ID | GEMINI_PROVIDER_ID) => {
+            provider_settings(settings, provider_id).map(|_| ())
+        }
+        _ => Err(RomanizationError::UnsupportedProvider),
+    }
+}
+
 pub(crate) async fn romanize_bangla(
     input: RomanizationInput,
     settings: &AppSettings,
@@ -789,6 +800,27 @@ mod tests {
         assert_eq!(
             parse_json_result(Some(r#"{"other":"value"}"#)).unwrap_err(),
             RomanizationError::MalformedResponse
+        );
+    }
+
+    #[test]
+    fn setup_check_uses_the_selected_provider() {
+        let mut settings = get_default_settings();
+        for provider in [GROQ_PROVIDER_ID, GEMINI_PROVIDER_ID, OPENAI_PROVIDER_ID] {
+            settings.bangla_romanization_provider_id = provider.into();
+            assert_eq!(
+                check_romanization_setup(&settings),
+                Err(RomanizationError::MissingConfiguration)
+            );
+            settings
+                .bangla_romanization_api_keys
+                .insert(provider.into(), "test-key".into());
+            assert_eq!(check_romanization_setup(&settings), Ok(()));
+        }
+        settings.bangla_romanization_provider_id = "unknown".into();
+        assert_eq!(
+            check_romanization_setup(&settings),
+            Err(RomanizationError::UnsupportedProvider)
         );
     }
 
