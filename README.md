@@ -345,7 +345,7 @@ bun run tauri build
 
 The repository keeps three focused GitHub Actions workflows:
 
-- `checks.yml` builds, lints, formats, and tests pushes to `main`.
+- `checks.yml` builds, lints, formats, and tests. It runs only when started by hand.
 - `build.yml` is the reusable macOS, Windows, and Linux packaging workflow.
 - `release.yml` is manually triggered and creates a draft GitHub Release with platform installers.
 

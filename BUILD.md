@@ -125,7 +125,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ## GitHub builds
 
-- `checks.yml` validates frontend build/lint/formatting and Rust tests on pushes to `main`.
+- `checks.yml` validates frontend build/lint/formatting and Rust tests. It runs only when started by hand.
 - `build.yml` is the reusable macOS, Windows, and Linux packaging workflow.
 - `release.yml` is manually triggered and creates a draft GitHub Release with platform bundles.
 
