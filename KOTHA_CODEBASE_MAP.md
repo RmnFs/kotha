@@ -319,6 +319,12 @@ Local and Bangla results share the same rules:
 
 If a paste returns an error, the text is also written to the clipboard and the pill says "Paste failed · text copied".
 
+### Window, Dock, and menu bar icons (macOS)
+
+Closing the window only hides it (`lib.rs`, `WindowEvent::CloseRequested`). With **Show Tray Icon** on, Kotha also switches to the `Accessory` activation policy, which removes it from the Dock and the app switcher. With it off, the Dock icon stays. Opening the app again calls `show_main_window`, which restores the window and the `Regular` policy.
+
+On a MacBook with a notch, macOS can hide the menu bar icon behind it when the menu bar is full. The user then sees neither icon, and the tray menu and its warnings are out of reach, so never make the tray the only way to reach something. On 2026-12-17 the Dock also drew the icon at almost zero size after the setting was changed; `killall Dock` fixed it.
+
 ### Visible outcomes while the settings window is closed
 
 Kotha normally runs from the tray, so every Bangla failure is also shown outside the settings window:

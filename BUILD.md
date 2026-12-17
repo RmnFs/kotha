@@ -53,6 +53,20 @@ The Apple Intelligence bridge requires a compatible full Xcode installation. To 
 KOTHA_FORCE_AI_STUB=1 bun run tauri dev
 ```
 
+### Install on your own Mac
+
+```bash
+bun run tauri build --bundles app
+open -R src-tauri/target/release/bundle/macos/Kotha.app
+```
+
+Quit any running Kotha with Cmd+Q, then drag `Kotha.app` into Applications and choose **Replace** if asked. Drag the `.app`, not the plain `kotha` file in `target/release`. Settings, keys, history, and models are stored outside the app and are kept.
+
+- The installed app does not update itself. Build and replace it for each new version.
+- The installed app and `bun run tauri dev` share the same data, and only one can run at a time.
+- The build is ad-hoc signed, so macOS may ask for microphone and accessibility access again after each replacement. If a permission is on but does not work, remove Kotha from that list and add it again.
+- Use `--bundles app,dmg` to also create a DMG.
+
 ## Windows
 
 Install:
