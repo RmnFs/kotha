@@ -29,8 +29,8 @@ use crate::transcription_mode::{
 };
 use crate::tray::{change_tray_icon, TrayIconState};
 use crate::utils::{
-    self, show_processing_overlay, show_recording_overlay, show_romanizing_overlay,
-    show_transcribing_overlay,
+    self, show_limit_reached_overlay, show_processing_overlay, show_recording_overlay,
+    show_romanizing_overlay, show_transcribing_overlay,
 };
 use crate::TranscriptionCoordinator;
 use ferrous_opencc::{config::BuiltinConfig, OpenCC};
@@ -600,7 +600,12 @@ fn stop_bangla_recording(
 
     // Keep the normal working state visible while cloud transcription finishes.
     change_tray_icon(app, TrayIconState::Transcribing);
-    show_transcribing_overlay(app);
+    if stop_reason == BanglaStopReason::LimitReached {
+        // The user did not stop this recording, so say why it ended.
+        show_limit_reached_overlay(app);
+    } else {
+        show_transcribing_overlay(app);
+    }
     rm.remove_mute();
     play_feedback_sound(app, SoundType::Stop);
 

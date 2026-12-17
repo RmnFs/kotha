@@ -14,6 +14,7 @@ type OverlayState =
   | "recording"
   | "streaming"
   | "transcribing"
+  | "limit_reached"
   | "processing"
   | "romanizing"
   | "notice";
@@ -310,6 +311,7 @@ const RecordingOverlay: React.FC = () => {
   // width between them; the cancel button is in both rows so it stays put.
   const working =
     state === "transcribing" ||
+    state === "limit_reached" ||
     state === "processing" ||
     state === "romanizing";
   const workLabel =
@@ -317,12 +319,16 @@ const RecordingOverlay: React.FC = () => {
       ? t("overlay.romanizing")
       : state === "processing"
         ? t("overlay.processing")
-        : t("overlay.transcribing");
+        : state === "limit_reached"
+          ? t("overlay.limitReached")
+          : t("overlay.transcribing");
 
   return (
     <div className={`ov-stage ${position} ov-fade ${isVisible ? "show" : ""}`}>
       <div
-        className={`scard compact ${working && isVisible ? "cworking" : ""}`}
+        className={`scard compact ${working && isVisible ? "cworking" : ""} ${
+          state === "limit_reached" ? "climit" : ""
+        }`}
       >
         {working ? workingRow(workLabel, true) : listeningRow(false, true)}
       </div>

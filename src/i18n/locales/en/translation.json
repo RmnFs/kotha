@@ -201,6 +201,17 @@
       "pushToTalk": {
         "label": "Push To Talk",
         "description": "Hold to record, release to stop"
+      },
+      "doubleTapFn": {
+        "label": "Double-Tap Fn",
+        "description": "Tap Fn twice to start recording, then once to stop. English uses your selected on-device model. Bangla stops and sends automatically after 2 minutes. If Fn also opens something else, set \"Press 🌐 key to\" to Do Nothing in macOS Keyboard settings, and turn off double-tap Fn in other dictation apps such as Wispr Flow.",
+        "requiresHandyKeys": "Needs the Handy Keys keyboard implementation, which you can select under Experimental in Advanced settings.",
+        "saveError": "Couldn't turn on double-tap Fn",
+        "options": {
+          "off": "Off",
+          "local": "English",
+          "bangla": "Bangla"
+        }
       }
     },
     "models": {
@@ -834,6 +845,7 @@
     "transcribing": "Transcribing...",
     "processing": "Processing...",
     "romanizing": "Romanizing...",
+    "limitReached": "2 min up · sending Bangla",
     "notice": {
       "generic_error": "Something went wrong",
       "stt_key_missing": "Deepgram key missing",

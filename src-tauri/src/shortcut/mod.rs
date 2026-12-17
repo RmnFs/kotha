@@ -9,6 +9,7 @@
 //! The active implementation is determined by the `keyboard_implementation`
 //! setting and can be changed at runtime.
 
+pub mod double_tap;
 mod handler;
 pub mod handy_keys;
 pub mod tauri_impl;
@@ -53,6 +54,13 @@ pub fn init_shortcuts(app: &AppHandle) {
                 tauri_impl::init_shortcuts(app);
             }
         }
+    }
+}
+
+/// Match the Fn double-tap listener to the current settings, logging failures.
+pub fn reconcile_double_tap(app: &AppHandle) {
+    if let Err(e) = double_tap::reconcile(app) {
+        error!("Failed to update the Fn double-tap listener: {}", e);
     }
 }
 
@@ -234,6 +242,7 @@ pub fn reset_binding(app: AppHandle, id: String) -> Result<BindingResponse, Stri
 /// mid-capture. The "cancel" binding is untouched: it is managed dynamically
 /// by the recording lifecycle.
 pub fn suspend_all_shortcuts(app: &AppHandle) {
+    double_tap::set_suspended(true);
     for (id, binding) in settings::get_bindings(app) {
         if id == "cancel" {
             continue;
@@ -251,6 +260,7 @@ pub fn suspend_all_shortcuts(app: &AppHandle) {
 /// Registering an already-registered shortcut fails cleanly in both
 /// implementations, so this is idempotent and safe on every exit path.
 pub fn resume_all_shortcuts(app: &AppHandle) {
+    double_tap::set_suspended(false);
     let settings = get_settings(app);
     for (id, binding) in &settings.bindings {
         if id == "cancel" {
@@ -334,6 +344,9 @@ pub fn change_keyboard_implementation_setting(
     if new_impl == KeyboardImplementation::Tauri {
         crate::secure_input::reconcile_fallback(&app);
     }
+
+    // The Fn double tap works only with HandyKeys.
+    reconcile_double_tap(&app);
 
     // Initialize new implementation if needed (HandyKeys needs state)
     if new_impl == KeyboardImplementation::HandyKeys && initialize_handy_keys_with_rollback(&app)? {
@@ -510,6 +523,7 @@ fn initialize_handy_keys_with_rollback(app: &AppHandle) -> Result<bool, String> 
         settings.keyboard_implementation = KeyboardImplementation::Tauri;
         settings::write_settings(app, settings);
         crate::secure_input::reconcile_fallback(app);
+        reconcile_double_tap(app);
         tauri_impl::init_shortcuts(app);
         return Err(format!(
             "Failed to initialize HandyKeys: {}. Reverted to Tauri.",
@@ -531,6 +545,27 @@ pub fn change_ptt_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
     let mut settings = settings::get_settings(&app);
     settings.push_to_talk = enabled;
     settings::write_settings(&app, settings);
+    Ok(())
+}
+
+/// Choose what double-tapping Fn records. Keeps the previous choice if the key
+/// listener cannot start.
+#[tauri::command]
+#[specta::specta]
+pub fn change_double_tap_fn_setting(
+    app: AppHandle,
+    action: settings::DoubleTapFn,
+) -> Result<(), String> {
+    let mut settings = settings::get_settings(&app);
+    let previous = std::mem::replace(&mut settings.double_tap_fn, action);
+    settings::write_settings(&app, settings);
+
+    if let Err(e) = double_tap::reconcile(&app) {
+        let mut settings = settings::get_settings(&app);
+        settings.double_tap_fn = previous;
+        settings::write_settings(&app, settings);
+        return Err(e);
+    }
     Ok(())
 }
 

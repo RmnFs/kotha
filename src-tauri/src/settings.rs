@@ -317,6 +317,28 @@ pub enum BanglaSttMode {
     Streaming,
 }
 
+/// Route started by double-tapping Fn (macOS only). Off by default because
+/// other dictation apps and macOS itself may already use the Fn key.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DoubleTapFn {
+    #[default]
+    Off,
+    Local,
+    Bangla,
+}
+
+impl DoubleTapFn {
+    /// The transcription binding whose route this choice uses.
+    pub(crate) fn binding_id(self) -> Option<&'static str> {
+        match self {
+            Self::Off => None,
+            Self::Local => Some(crate::transcription_mode::TRANSCRIBE_BINDING_ID),
+            Self::Bangla => Some(crate::transcription_mode::TRANSCRIBE_BANGLA_ROMANIZED_BINDING_ID),
+        }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize, Type)]
 #[serde(transparent)]
 pub(crate) struct SecretMap(HashMap<String, String>);
@@ -365,6 +387,8 @@ pub struct AppSettings {
     pub bindings: HashMap<String, ShortcutBinding>,
     #[serde(default = "default_push_to_talk")]
     pub push_to_talk: bool,
+    #[serde(default)]
+    pub double_tap_fn: DoubleTapFn,
     #[serde(default)]
     pub audio_feedback: bool,
     #[serde(default = "default_audio_feedback_volume")]
@@ -1007,6 +1031,7 @@ pub fn get_default_settings() -> AppSettings {
         settings_schema_version: default_settings_schema_version(),
         bindings,
         push_to_talk: default_push_to_talk(),
+        double_tap_fn: DoubleTapFn::default(),
         audio_feedback: false,
         audio_feedback_volume: default_audio_feedback_volume(),
         sound_theme: default_sound_theme(),
@@ -1340,6 +1365,24 @@ mod tests {
         assert_eq!(settings.bangla_stt_models["deepgram"], "nova-3");
         assert!(settings.bangla_stt_api_keys["deepgram"].is_empty());
         assert_eq!(settings.bangla_stt_mode, BanglaSttMode::Batch);
+    }
+
+    #[test]
+    fn double_tap_fn_defaults_to_off_and_maps_to_transcription_routes() {
+        let legacy: AppSettings = serde_json::from_value(serde_json::json!({}))
+            .expect("a legacy store should load with the double tap off");
+        assert_eq!(legacy.double_tap_fn, DoubleTapFn::Off);
+        assert_eq!(DoubleTapFn::Off.binding_id(), None);
+
+        for (value, binding_id) in [
+            ("local", "transcribe"),
+            ("bangla", "transcribe_bangla_romanized"),
+        ] {
+            let settings: AppSettings =
+                serde_json::from_value(serde_json::json!({ "double_tap_fn": value }))
+                    .expect("the selected route should deserialize");
+            assert_eq!(settings.double_tap_fn.binding_id(), Some(binding_id));
+        }
     }
 
     #[test]

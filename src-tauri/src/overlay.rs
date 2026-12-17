@@ -664,6 +664,12 @@ pub fn show_transcribing_overlay(app_handle: &AppHandle) {
     show_overlay_state(app_handle, "transcribing");
 }
 
+/// Shows the working overlay after a Bangla recording hit the two-minute
+/// limit and is being sent automatically
+pub fn show_limit_reached_overlay(app_handle: &AppHandle) {
+    show_overlay_state(app_handle, "limit_reached");
+}
+
 /// Shows the processing overlay window
 pub fn show_processing_overlay(app_handle: &AppHandle) {
     show_overlay_state(app_handle, "processing");
