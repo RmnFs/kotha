@@ -603,6 +603,8 @@ pub fn run(cli_args: CliArgs) {
             shortcut::reset_binding,
             shortcut::change_ptt_setting,
             shortcut::change_double_tap_fn_setting,
+            shortcut::fn_key::get_fn_key_action,
+            shortcut::fn_key::open_keyboard_settings,
             shortcut::change_audio_feedback_setting,
             shortcut::change_audio_feedback_volume_setting,
             shortcut::change_sound_theme_setting,

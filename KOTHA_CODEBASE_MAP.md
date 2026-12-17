@@ -46,6 +46,7 @@ Kotha/
     ├── settings.rs                              # persisted Bangla STT/Romanization configuration
     ├── shortcut/mod.rs                          # Bangla settings commands and shortcut lifecycle
     ├── shortcut/double_tap.rs                   # macOS Fn double-tap detector and listener
+    ├── shortcut/fn_key.rs                       # reads the macOS Fn key action for the settings warning
     ├── overlay.rs                               # native overlay state controller and notices
     ├── tray.rs                                  # tray icon/menu, including the Bangla setup warning
     ├── lib.rs                                  # module declarations and Specta command registration
@@ -139,6 +140,8 @@ Do not replace the local `TranscribeAction` path when changing Bangla behavior. 
 `settings.rs::DoubleTapFn` (`off` by default, `local`, or `bangla`) selects which existing binding a double tap starts. `shortcut/double_tap.rs` runs an observe-only `handy_keys::KeyboardListener` while the setting is on and the HandyKeys implementation is active; `reconcile` starts or stops it at startup, when the setting changes, and when the keyboard implementation changes. `HotkeyManager` cannot be used because it does not report other keys, which are needed to reject Fn+Delete, Fn+Arrow, and typing between taps. Key identity is never logged.
 
 The detector sends `Single` or `Double` gestures to the coordinator's `Tap` command, which bypasses the push-to-talk setting. A double tap starts only from idle. A single tap stops only a recording that a double tap started, and is ignored for the first 500 ms so a triple tap does not stop it. Taps are ignored while a shortcut is being recorded in settings.
+
+Because Kotha only observes Fn, macOS still runs its own "Press 🌐 key to" action on every tap. `shortcut/fn_key.rs` reads that choice (`AppleFnUsageType` in `com.apple.HIToolbox`) and never changes it. While the double tap is on, `FnKeyWarning.tsx` warns unless the value is Do Nothing, links to Keyboard settings, and rechecks when the window regains focus. An unset value counts as a clash because macOS then picks an action. Other dictation apps that use Fn are not detected.
 
 ## 5. Deepgram batch and streaming transcription
 
@@ -378,6 +381,7 @@ Relevant Rust tests live beside the code:
 - `settings.rs`: Bangla binding/default migration, persisted Romanization opt-out, and provider maps without overwriting configured values.
 - `transcription_mode.rs` and `transcription_coordinator.rs`: Bangla mode identity, PTT/release behavior, and which recordings an Fn tap may start or stop.
 - `shortcut/double_tap.rs`: tap timing, Fn combinations, typing between taps, and missed-event recovery.
+- `shortcut/fn_key.rs`: mapping of known, unset, and unknown macOS Fn key values.
 - `actions.rs`: cancellation helper, session-scoped deadline matching, overlay behavior, and stable diagnostic outcome categorization.
 
 After a relevant edit, run at least:

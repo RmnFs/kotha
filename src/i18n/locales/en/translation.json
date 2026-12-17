@@ -204,9 +204,18 @@
       },
       "doubleTapFn": {
         "label": "Double-Tap Fn",
-        "description": "Tap Fn twice to start recording, then once to stop. English uses your selected on-device model. Bangla stops and sends automatically after 2 minutes. If Fn also opens something else, set \"Press 🌐 key to\" to Do Nothing in macOS Keyboard settings, and turn off double-tap Fn in other dictation apps such as Wispr Flow.",
+        "description": "Tap Fn twice to start recording, then once to stop. English uses your selected on-device model. Bangla stops and sends automatically after 2 minutes. Turn off double-tap Fn in other dictation apps, such as Wispr Flow, or both will record.",
         "requiresHandyKeys": "Needs the Handy Keys keyboard implementation, which you can select under Experimental in Advanced settings.",
         "saveError": "Couldn't turn on double-tap Fn",
+        "conflict": {
+          "change_input_source": "Fn also switches your keyboard language",
+          "show_emoji": "Fn also opens the emoji picker",
+          "start_dictation": "Fn also starts macOS Dictation",
+          "system_default": "Fn may also switch your keyboard language or open the emoji picker",
+          "fix": "In Keyboard settings, set \"Press 🌐 key to\" to Do Nothing.",
+          "open": "Open Keyboard settings",
+          "openError": "Couldn't open Keyboard settings"
+        },
         "options": {
           "off": "Off",
           "local": "English",

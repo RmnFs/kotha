@@ -8,6 +8,7 @@ import { SettingsGroup } from "../../ui/SettingsGroup";
 import { OutputDeviceSelector } from "../OutputDeviceSelector";
 import { PushToTalk } from "../PushToTalk";
 import { DoubleTapFn } from "../DoubleTapFn";
+import { FnKeyWarning } from "../FnKeyWarning";
 import { AudioFeedback } from "../AudioFeedback";
 import { useSettings } from "../../../hooks/useSettings";
 import { VolumeSlider } from "../VolumeSlider";
@@ -23,7 +24,9 @@ export const GeneralSettings: React.FC = () => {
   // Double-tap recordings have no key to release, so Cancel matters even when
   // the other shortcuts use push-to-talk.
   const doubleTapEnabled =
-    isMac && (getSetting("double_tap_fn") ?? "off") !== "off";
+    isMac &&
+    getSetting("keyboard_implementation") === "handy_keys" &&
+    (getSetting("double_tap_fn") ?? "off") !== "off";
   return (
     <div className="max-w-3xl w-full mx-auto space-y-6">
       <SettingsGroup title={t("settings.general.title")}>
@@ -34,6 +37,7 @@ export const GeneralSettings: React.FC = () => {
         />
         <PushToTalk descriptionMode="tooltip" grouped={true} />
         {isMac && <DoubleTapFn descriptionMode="tooltip" grouped={true} />}
+        {doubleTapEnabled && <FnKeyWarning />}
         {/* Cancel shortcut is hidden with push-to-talk (release key cancels) and on Linux (dynamic shortcut instability) */}
         {!isLinux && (!pushToTalk || doubleTapEnabled) && (
           <ShortcutInput shortcutId="cancel" grouped={true} />

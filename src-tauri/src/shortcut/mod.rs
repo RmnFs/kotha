@@ -10,6 +10,7 @@
 //! setting and can be changed at runtime.
 
 pub mod double_tap;
+pub mod fn_key;
 mod handler;
 pub mod handy_keys;
 pub mod tauri_impl;
