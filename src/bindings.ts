@@ -42,8 +42,7 @@ async changeDoubleTapFnSetting(action: DoubleTapFn) : Promise<Result<null, strin
 }
 },
 /**
- * Read the current macOS Fn key action. Always reads the live value because
- * the user may have just changed it in System Settings.
+ * The current macOS Fn key action, for the settings page.
  */
 async getFnKeyAction() : Promise<Result<FnKeyAction, string>> {
     try {

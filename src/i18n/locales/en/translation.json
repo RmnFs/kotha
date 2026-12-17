@@ -216,6 +216,16 @@
           "open": "Open Keyboard settings",
           "openError": "Couldn't open Keyboard settings"
         },
+        "prompt": {
+          "title": "Change one Mac setting first",
+          "effect": {
+            "change_input_source": "Recording still works, but every tap will switch it.",
+            "show_emoji": "Until you change it, Kotha won't record with Fn, because your text would go into the emoji picker.",
+            "start_dictation": "Until you change it, Kotha won't record with Fn, because macOS would type your words a second time.",
+            "system_default": "If the emoji picker opens, your text will go into it."
+          },
+          "later": "Not now"
+        },
         "options": {
           "off": "Off",
           "local": "English",
@@ -884,7 +894,8 @@
       "paste_failed": "Paste failed",
       "mic_denied": "Microphone access denied",
       "mic_unavailable": "No microphone found",
-      "recording_failed": "Couldn't start recording"
+      "recording_failed": "Couldn't start recording",
+      "fn_key_conflict": "Set 🌐 key to Do Nothing"
     }
   },
   "secureInput": {

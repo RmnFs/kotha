@@ -1,6 +1,7 @@
 use crate::actions::ACTION_MAP;
 use crate::managers::audio::AudioRecordingManager;
 use crate::shortcut::double_tap::TapGesture;
+use crate::shortcut::fn_key::allow_fn_recording;
 use crate::shortcut::tap_timing::{IGNORE_START_AFTER_STOP, IGNORE_STOP_AFTER_START};
 use crate::transcription_mode::is_transcription_binding;
 use log::{debug, error, warn};
@@ -291,7 +292,9 @@ impl TranscriptionCoordinator {
                                 tap_stopped_at.map(|stopped| stopped.elapsed()),
                             ) {
                                 TapAction::Start => {
-                                    if let Some(binding_id) = binding_id {
+                                    if let Some(binding_id) =
+                                        binding_id.filter(|_| allow_fn_recording(&app))
+                                    {
                                         start(&app, &mut stage, binding_id, source);
                                         tap_started_at = Some(Instant::now());
                                     }

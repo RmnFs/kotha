@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React from "react";
 import { useTranslation } from "react-i18next";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { TriangleAlert } from "lucide-react";
-import { toast } from "sonner";
-import { commands, type FnKeyAction } from "@/bindings";
+import {
+  useFnKeyAction,
+  useOpenKeyboardSettings,
+} from "../../hooks/useFnKeyAction";
 import { Button } from "../ui/Button";
 
 /**
@@ -13,37 +14,10 @@ import { Button } from "../ui/Button";
  */
 export const FnKeyWarning: React.FC = () => {
   const { t } = useTranslation();
-  const [action, setAction] = useState<FnKeyAction | null>(null);
-
-  const refresh = useCallback(async () => {
-    const result = await commands.getFnKeyAction();
-    if (result.status === "ok") {
-      setAction(result.data);
-    } else {
-      console.warn(result.error);
-    }
-  }, []);
-
-  useEffect(() => {
-    void refresh();
-    const unlisten = getCurrentWindow().onFocusChanged(({ payload }) => {
-      if (payload) void refresh();
-    });
-    return () => {
-      unlisten.then((fn) => fn());
-    };
-  }, [refresh]);
+  const action = useFnKeyAction();
+  const openSettings = useOpenKeyboardSettings();
 
   if (action === null || action === "do_nothing") return null;
-
-  const openSettings = async () => {
-    const result = await commands.openKeyboardSettings();
-    if (result.status === "error") {
-      toast.error(t("settings.general.doubleTapFn.conflict.openError"), {
-        description: result.error,
-      });
-    }
-  };
 
   return (
     <div
