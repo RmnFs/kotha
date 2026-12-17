@@ -59,6 +59,17 @@ pub struct HistoryEntry {
     pub post_processed_text: Option<String>,
     pub post_process_prompt: Option<String>,
     pub post_process_requested: bool,
+    /// Made with the Bangla shortcut, so it must be re-transcribed by the same
+    /// route and never by the local model.
+    pub is_bangla: bool,
+}
+
+/// Marks Bangla recordings. The name is used instead of a database column so
+/// that older Kotha versions can still open the same history.
+const BANGLA_FILE_PREFIX: &str = "kotha-bangla-";
+
+fn is_bangla_recording(file_name: &str) -> bool {
+    file_name.starts_with(BANGLA_FILE_PREFIX)
 }
 
 pub struct HistoryManager {
@@ -132,9 +143,11 @@ impl HistoryManager {
     }
 
     fn map_history_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<HistoryEntry> {
+        let file_name: String = row.get("file_name")?;
         Ok(HistoryEntry {
             id: row.get("id")?,
-            file_name: row.get("file_name")?,
+            is_bangla: is_bangla_recording(&file_name),
+            file_name,
             timestamp: row.get("timestamp")?,
             saved: row.get("saved")?,
             title: row.get("title")?,
@@ -147,6 +160,22 @@ impl HistoryManager {
 
     pub fn recordings_dir(&self) -> &std::path::Path {
         &self.recordings_dir
+    }
+
+    /// Save a Bangla recording and the text it produced. Empty text means the
+    /// transcription failed and can be retried from the History page. Text is
+    /// kept even if the audio cannot be written. Blocks on disk access.
+    pub fn save_bangla_recording(&self, samples: &[f32], text: String) -> Result<()> {
+        let file_name = format!("{BANGLA_FILE_PREFIX}{}.wav", Utc::now().timestamp());
+        let path = self.recordings_dir.join(&file_name);
+        if let Err(e) = crate::audio_toolkit::save_wav_file(&path, samples) {
+            if text.is_empty() {
+                return Err(e);
+            }
+            error!("Failed to save Bangla audio: {e}");
+        }
+        self.save_entry(file_name, text, false, None, None)?;
+        Ok(())
     }
 
     /// Save a new history entry to the database.
@@ -188,6 +217,7 @@ impl HistoryManager {
 
         let entry = HistoryEntry {
             id: conn.last_insert_rowid(),
+            is_bangla: is_bangla_recording(&file_name),
             file_name,
             timestamp,
             saved: false,
@@ -654,6 +684,27 @@ mod tests {
         assert_eq!(entry.timestamp, 200);
         assert_eq!(entry.transcription_text, "second");
         assert_eq!(entry.post_processed_text.as_deref(), Some("processed"));
+    }
+
+    #[test]
+    fn bangla_entries_are_recognized_by_their_file_name() {
+        let conn = setup_conn();
+        for (file_name, is_bangla) in [
+            ("kotha-100.wav", false),
+            ("handy-100.wav", false),
+            ("kotha-bangla-100.wav", true),
+        ] {
+            insert_entry(&conn, 100, "text", None);
+            conn.execute(
+                "UPDATE transcription_history SET file_name = ?1",
+                params![file_name],
+            )
+            .unwrap();
+            let entry = HistoryManager::get_latest_entry_with_conn(&conn)
+                .unwrap()
+                .unwrap();
+            assert_eq!(entry.is_bangla, is_bangla, "{file_name}");
+        }
     }
 
     #[test]

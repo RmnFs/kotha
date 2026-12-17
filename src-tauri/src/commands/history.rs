@@ -1,4 +1,4 @@
-use crate::actions::process_transcription_output;
+use crate::actions::{process_transcription_output, retranscribe_bangla};
 use crate::managers::{
     history::{HistoryManager, PaginatedHistory},
     transcription::TranscriptionManager,
@@ -79,6 +79,15 @@ pub async fn retry_history_entry_transcription(
 
     if samples.is_empty() {
         return Err("Recording has no audio samples".to_string());
+    }
+
+    if entry.is_bangla {
+        let has_text = !entry.transcription_text.is_empty();
+        let text = retranscribe_bangla(&app, samples, has_text).await?;
+        return history_manager
+            .update_transcription(id, text, None, None)
+            .map(|_| ())
+            .map_err(|e| e.to_string());
     }
 
     transcription_manager.initiate_model_load();

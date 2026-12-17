@@ -699,6 +699,7 @@ fn stop_bangla_recording(
             return;
         }
 
+        let history_samples = samples.clone();
         let audio = match RecordedAudio::from_recorder(samples) {
             Ok(audio) => audio,
             Err(error) => {
@@ -809,6 +810,7 @@ fn stop_bangla_recording(
                 // cancellation-safe paste contract; it simply avoids sending
                 // the verified Bangla transcript to an LLM provider.
                 if !should_romanize_bangla(&settings) {
+                    save_bangla_history(&ah, history_samples, raw_bangla.clone());
                     schedule_bangla_paste(
                         &ah,
                         Arc::clone(&rm),
@@ -831,6 +833,7 @@ fn stop_bangla_recording(
                     Err(error) => {
                         emit_bangla_romanization_error(&ah, error);
                         latency.set_error(error.event_code());
+                        save_bangla_history(&ah, history_samples, raw_bangla.clone());
                         schedule_bangla_paste(
                             &ah,
                             Arc::clone(&rm),
@@ -863,6 +866,7 @@ fn stop_bangla_recording(
 
                 match romanization.result {
                     Ok(result) if !rm.was_cancelled_since(cancel_generation) => {
+                        save_bangla_history(&ah, history_samples, result.romanized_text.clone());
                         schedule_bangla_paste(
                             &ah,
                             Arc::clone(&rm),
@@ -883,6 +887,7 @@ fn stop_bangla_recording(
                     Err(error) => {
                         emit_bangla_romanization_error(&ah, error);
                         latency.set_error(error.event_code());
+                        save_bangla_history(&ah, history_samples, raw_bangla.clone());
                         schedule_bangla_paste(
                             &ah,
                             Arc::clone(&rm),
@@ -906,6 +911,10 @@ fn stop_bangla_recording(
                 emit_bangla_transcription_error(&ah, error);
                 latency.set_error(error.event_code());
                 latency.finish(&ah, "stt_failed", 0, 0);
+                // Keep the audio so it can be retried, unless nothing was said.
+                if error != CloudTranscriptionError::EmptyTranscript {
+                    save_bangla_history(&ah, history_samples, String::new());
+                }
                 finish_with_stt_failure_notice(&ah, error);
                 change_tray_icon(&ah, TrayIconState::Idle);
             }
@@ -931,6 +940,64 @@ pub(crate) fn stop_bangla_recording_at_limit(
 
 fn should_romanize_bangla(settings: &AppSettings) -> bool {
     settings.bangla_romanization_enabled
+}
+
+/// Save a finished Bangla recording to history without delaying the paste.
+/// Call only after the last cancellation check, so cancelled recordings are
+/// never kept.
+fn save_bangla_history(app: &AppHandle, samples: Vec<f32>, text: String) {
+    let history = Arc::clone(&app.state::<Arc<HistoryManager>>());
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = history.save_bangla_recording(&samples, text) {
+            error!("Failed to save the Bangla history entry: {error}");
+        }
+    });
+}
+
+/// Run a saved Bangla recording through Deepgram and Romanization again, for
+/// the History page. If Romanization fails, the plain Bangla is returned only
+/// when `has_text` is false, so a retry never replaces good text with worse.
+/// Errors are the content-free codes used by the settings window.
+pub(crate) async fn retranscribe_bangla(
+    app: &AppHandle,
+    samples: Vec<f32>,
+    has_text: bool,
+) -> Result<String, String> {
+    let settings = get_settings(app);
+    let never_cancelled = CancellationContext::new(|| false);
+    let stt_result = match RecordedAudio::from_recorder(samples) {
+        Ok(audio) => transcribe_bangla(audio, &settings, never_cancelled.clone()).await,
+        Err(error) => Err(error),
+    };
+    let raw_bangla = stt_result
+        .map_err(|error| {
+            emit_bangla_transcription_error(app, error);
+            error.event_code().to_string()
+        })?
+        .text;
+    if !should_romanize_bangla(&settings) {
+        return Ok(raw_bangla);
+    }
+
+    let romanized = match RomanizationInput::new(raw_bangla.clone()) {
+        Ok(input) => {
+            romanize_bangla(input, &settings, never_cancelled)
+                .await
+                .result
+        }
+        Err(error) => Err(error),
+    };
+    match romanized {
+        Ok(result) => Ok(result.romanized_text),
+        Err(error) => {
+            emit_bangla_romanization_error(app, error);
+            if has_text {
+                Err(error.event_code().to_string())
+            } else {
+                Ok(raw_bangla)
+            }
+        }
+    }
 }
 
 /// Paste on a worker thread. Pasting sleeps between steps, and a paste into
@@ -971,9 +1038,6 @@ fn schedule_bangla_paste(
             );
             return;
         }
-        // Bangla is not in history, so keep the text in case it lands in the
-        // wrong window.
-        utils::remember_bangla_text(&text);
         let paste_started_at = Instant::now();
         // Shown only after the paste call returns so the overlay can never
         // interfere with delivering text to the focused application.
@@ -1772,18 +1836,14 @@ impl ShortcutAction for TranscribeAction {
 
                             // Save to history if WAV was saved
                             if wav_saved {
-                                match hm.save_entry(
+                                if let Err(err) = hm.save_entry(
                                     file_name,
                                     transcription,
                                     post_process,
                                     processed.post_processed_text.clone(),
                                     processed.post_process_prompt.clone(),
                                 ) {
-                                    Ok(entry) if !entry.transcription_text.is_empty() => {
-                                        utils::forget_bangla_text()
-                                    }
-                                    Ok(_) => {}
-                                    Err(err) => error!("Failed to save history entry: {}", err),
+                                    error!("Failed to save history entry: {}", err);
                                 }
                             }
 

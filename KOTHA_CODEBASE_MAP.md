@@ -124,7 +124,7 @@ Important behavior:
 - Streaming sends 16 kHz mono frames that pass the configured recorder/VAD policy while recording. The complete captured recording remains in memory until the route finishes so one recoverable WebSocket failure can fall back to batch.
 - The recorder still supplies mono 16 kHz `Vec<f32>` samples and shared VAD, sounds, tray state, overlay, push-to-talk/toggle, and Escape cancellation behavior.
 - WebSocket/PCM work runs off the capture worker behind a bounded queue. Batch STT and Romanization run in the async action task. Cancellation aborts the live connection, drops later stages, and generation checks prevent a late paste.
-- Bangla never loads a local model, starts local streaming inference, writes a WAV, or creates a history entry.
+- Bangla never loads a local model or starts local streaming inference. Finished recordings are saved to history (§7).
 - Streaming collects provider final segments internally and emits no live partial text. Romanization is invoked once, only after one complete transcript has been validated.
 - A session-scoped wall-clock deadline asks `TranscriptionCoordinator` to stop Bangla capture after 120 seconds and runs the same finalization pipeline as a hotkey release. In push-to-talk mode, the coordinator suppresses repeat events for the limited binding until the physical key is released; a release already inside the grace window is recognized so it cannot leave the binding suppressed. Toggle mode and double-tap recordings need no release suppression. The atomic session claim also makes a racing/stale stop harmless. This limit does not affect local transcription shortcuts.
 
@@ -182,7 +182,7 @@ The error categories are `missing_configuration`, `unsupported_provider`, `inval
 - Provider ID: `deepgram`.
 - Request: `POST /v1/listen`, `Authorization: Token <user key>`, `Content-Type: audio/wav`.
 - Query: configured model (default `nova-3`), `language=bn`, `smart_format=true`.
-- Audio: a 16 kHz mono signed-16-bit PCM WAV built entirely in memory by `encode_wav`; no WAV file is persisted.
+- Audio: a 16 kHz mono signed-16-bit PCM WAV built entirely in memory by `encode_wav`; the history WAV is written separately.
 - Response: `results.channels[0].alternatives[0].transcript` must be present and non-blank.
 - Network policy: 45-second connect/request timeout; request failures map to offline, timeout, or provider; 401/403 map to authentication and 429 to rate limit.
 
@@ -307,9 +307,17 @@ Local and Bangla results share the same rules:
 - `PASTE_LOCK` allows one paste at a time, so two pastes cannot save each other's text as the user's clipboard.
 - `RECORDING_SESSION` increases whenever a recording starts. A paste remembers the value it began with and leaves the overlay and tray alone if it has changed. A Bangla paste still updates the setup warning.
 
-### Last Bangla result
+### Bangla history
 
-Bangla never enters history, so the paste thread calls `tray.rs::remember_bangla_text` just before pasting. "Copy Last Transcript" in the tray returns that text first, then falls back to the latest history entry. The text lives only in process memory, is never logged, and is dropped when a newer local transcript is saved to history or Kotha quits. A cancelled result is not kept. If the paste returns an error, the text is also written to the clipboard and the pill says "Paste failed · text copied". Kotha cannot detect a paste that went to the wrong window; the tray item covers that case.
+`actions.rs::save_bangla_history` hands a finished recording to `HistoryManager::save_bangla_recording` on a blocking thread, so it never delays the paste. It runs after the last cancellation check; cancelled recordings are not kept.
+
+- **Text:** whatever is pasted, either the Romanized text or the plain Bangla fallback. A failed transcription is saved with empty text so it can be retried. "No speech" is not saved.
+- **Audio:** a WAV named `kotha-bangla-<timestamp>.wav` in the same `recordings` folder. `HistoryEntry.is_bangla` is derived from that prefix instead of a database column, so older versions can still open the database. Keep the prefix stable.
+- **Retention:** Bangla and local entries share the same limit, age rules, and stars.
+- **Re-transcribe:** `retry_history_entry_transcription` sends Bangla entries to `actions.rs::retranscribe_bangla` (Deepgram batch, then Romanization), never to the local model. If Romanization fails, existing text is kept; an empty entry gets the plain Bangla.
+- "Copy Last Transcript" in the tray reads the newest history entry, so it covers Bangla too.
+
+If a paste returns an error, the text is also written to the clipboard and the pill says "Paste failed · text copied".
 
 ### Visible outcomes while the settings window is closed
 
@@ -359,7 +367,7 @@ Changing any Rust command signature, settings field, or exposed type requires re
 | Local transcript logs | The log records only the length of a local transcript, in development and release builds.                                                                                                                                                                                                               |
 | Sensitive data        | No API key, audio, Bangla text, Romanized text, raw provider response, or configured endpoint is emitted in Bangla logs/events.                                                                                                                                                                         |
 | Debug telemetry       | Debug Mode retains only the latest typed snapshot in process memory. It permits provider/model/transport metadata, the content-free recording stop reason, stable outcomes/error/fallback codes, known request IDs, stage timings, and token counts. Disabling Debug Mode or pressing Clear removes it. |
-| Audio persistence     | No Bangla WAV/history entry is written.                                                                                                                                                                                                                                                                 |
+| Audio persistence     | Finished Bangla recordings are kept locally as a WAV and a history entry, under the user's history limit. Cancelled ones are not.                                                                                                                                                                       |
 | Cancellation          | Escape/cancel invalidates the recorder generation, drops in-flight stage futures, and blocks a late paste.                                                                                                                                                                                              |
 | Local inference       | Bangla does not load a local model, use a local batch/stream engine, or run local text normalization.                                                                                                                                                                                                   |
 | Streaming             | The capture worker only performs a bounded non-blocking enqueue. WebSocket, PCM encoding, parsing, and finalization stay in an async worker.                                                                                                                                                            |
@@ -399,14 +407,14 @@ Trace `transcription_mode.rs` → `settings.rs` default binding merge → `actio
 
 ### Change recorder/audio behavior
 
-Start with `AudioRecordingManager::{try_start_recording, stop_recording, stop_recording_without_buffer, cancel_recording}` and the recorder/resampler/VAD code. When a recording stops, `recorder.rs::handle_input_block` must still forward the block that first sees the stop flag, and `resampler.rs::finish` must drain its delay line; otherwise the end of the last word is lost. If the selected microphone disappears, `AudioRecordingManager` falls back to the system default and resets the saved choice. Batch receives stopped 16 kHz mono samples; streaming receives the same filtered frames through `BanglaStreamingManager::feed`. Do not perform encoding, blocking sends, or network I/O on the real-time callback. Re-check the queue bound, two-minute wall-clock deadline/sample cap, final-frame ordering, and no-WAV-persistence rule if the captured representation changes.
+Start with `AudioRecordingManager::{try_start_recording, stop_recording, stop_recording_without_buffer, cancel_recording}` and the recorder/resampler/VAD code. When a recording stops, `recorder.rs::handle_input_block` must still forward the block that first sees the stop flag, and `resampler.rs::finish` must drain its delay line; otherwise the end of the last word is lost. If the selected microphone disappears, `AudioRecordingManager` falls back to the system default and resets the saved choice. Batch receives stopped 16 kHz mono samples; streaming receives the same filtered frames through `BanglaStreamingManager::feed`. Do not perform encoding, blocking sends, or network I/O on the real-time callback. Re-check the queue bound, two-minute wall-clock deadline/sample cap, and final-frame ordering if the captured representation changes.
 
 ## 11. Tests and verification
 
 Relevant Rust tests live beside the code:
 
 - `bangla_transcription/mod.rs`: empty transcript, two-minute cap, and the setup check for both transports.
-- `tray.rs`: keeping and clearing the last Bangla result.
+- `managers/history.rs`: recognizing Bangla entries by file name.
 - `bangla_transcription/deepgram.rs`: PCM WAV construction, query parameters, nested response validation, status mapping, and a mock server checking token authentication plus binary upload.
 - `bangla_transcription/deepgram_streaming.rs`: WebSocket URL/PCM encoding, final-segment ordering/de-duplication, recoverable empty results, mock-server auth/audio/finalization, and cancellation.
 - `bangla_transcription/streaming.rs`: batch-mode absence and terminal missing-credential behavior.
@@ -434,7 +442,7 @@ Regenerate bindings after Rust IPC changes, then type-check the frontend. The cu
 - Whether cloud credentials should migrate from persisted settings to OS credential storage.
 - Privacy/consent copy and data-retention policy for transmitted audio and text.
 - How to mitigate focus drift during cloud latency before automatic paste.
-- Whether Bangla history, streaming partial text, CLI activation, or provider retries beyond the single batch fallback are needed in a later checkpoint.
+- Whether streaming partial text, CLI activation, or provider retries beyond the single batch fallback are needed in a later checkpoint.
 - Cross-platform manual verification of microphone denial, Secure Input, PTT/toggle, Escape cancellation, slow/offline/auth/rate-limit failures, and clipboard restoration.
 
 ## 13. Fixes from upstream Handy
