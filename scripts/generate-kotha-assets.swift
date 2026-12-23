@@ -1,412 +1,165 @@
-import CoreGraphics
-import Foundation
-import ImageIO
-import UniformTypeIdentifiers
+// Generates every Kotha logo and icon file from two drawings: the app icon
+// (`public/brand/app-icon.svg`) and the ক mark defined below, which has the same
+// shapes as `src/components/icons/KothaMark.tsx`.
+//
+// Run from the repository root on macOS, after `bun install`:
+//   swift scripts/generate-kotha-assets.swift
 
-struct Bounds {
-    var minX: Int
-    var minY: Int
-    var maxX: Int
-    var maxY: Int
+import AppKit
+import CoreText
 
-    var width: Int { maxX - minX + 1 }
-    var height: Int { maxY - minY + 1 }
+let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+let brand = root.appendingPathComponent("public/brand")
+let icons = root.appendingPathComponent("src-tauri/icons")
+let resources = root.appendingPathComponent("src-tauri/resources")
+let font = root.appendingPathComponent("src/assets/fonts/AnekBangla.ttf")
 
-    mutating func include(x: Int, y: Int) {
-        minX = min(minX, x)
-        minY = min(minY, y)
-        maxX = max(maxX, x)
-        maxY = max(maxY, y)
+// MARK: The mark
+
+/// What sits to the right of the letter.
+enum Badge {
+    case wave, dots, exclamation
+
+    func svg(_ color: String) -> String {
+        switch self {
+        case .wave:
+            return "<path d=\"M50 45C63 36 78 43 76.5 57C75.8 62 73 65 69 67\"/>".stroked(color)
+        case .dots:
+            return [61.0, 69.8, 78.6].map {
+                "<circle cx=\"\($0)\" cy=\"58\" r=\"3.4\" fill=\"\(color)\"/>"
+            }.joined()
+        case .exclamation:
+            return "<path d=\"M69 43V58\"/>".stroked(color)
+                + "<circle cx=\"69\" cy=\"74\" r=\"5.4\" fill=\"\(color)\"/>"
+        }
     }
 }
 
-struct Component {
-    let id: Int32
-    var count: Int
-    var bounds: Bounds
-}
-
-let projectRoot = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-let sourceURL = projectRoot.deletingLastPathComponent().appendingPathComponent("Kotha.jpeg")
-let publicBrandURL = projectRoot.appendingPathComponent("public/brand")
-let iconURL = projectRoot.appendingPathComponent("src-tauri/icons")
-let trayURL = projectRoot.appendingPathComponent("src-tauri/resources")
-
-try FileManager.default.createDirectory(at: publicBrandURL, withIntermediateDirectories: true)
-
-guard
-    let imageSource = CGImageSourceCreateWithURL(sourceURL as CFURL, nil),
-    let sourceImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil)
-else {
-    fatalError("Could not load \(sourceURL.path)")
-}
-
-let sourceWidth = sourceImage.width
-let sourceHeight = sourceImage.height
-let colorSpace = CGColorSpaceCreateDeviceRGB()
-let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
-
-func context(width: Int, height: Int, pixels: inout [UInt8]) -> CGContext {
-    guard let value = CGContext(
-        data: &pixels,
-        width: width,
-        height: height,
-        bitsPerComponent: 8,
-        bytesPerRow: width * 4,
-        space: colorSpace,
-        bitmapInfo: bitmapInfo
-    ) else {
-        fatalError("Could not create bitmap context")
+extension String {
+    func stroked(_ color: String, fill: String = "none") -> String {
+        "<g fill=\"\(fill)\" stroke=\"\(color)\" stroke-width=\"9\" stroke-linecap=\"round\" "
+            + "stroke-linejoin=\"round\">\(self)</g>"
     }
-    value.interpolationQuality = .high
-    return value
 }
 
-func cgImage(pixels: [UInt8], width: Int, height: Int) -> CGImage {
-    let data = Data(pixels) as CFData
-    guard
-        let provider = CGDataProvider(data: data),
-        let image = CGImage(
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bitsPerPixel: 32,
-            bytesPerRow: width * 4,
-            space: colorSpace,
-            bitmapInfo: CGBitmapInfo(rawValue: bitmapInfo),
-            provider: provider,
-            decode: nil,
-            shouldInterpolate: true,
-            intent: .defaultIntent
-        )
-    else {
-        fatalError("Could not create CGImage")
-    }
+func markShapes(body: String, badge: Badge, badgeColor: String) -> String {
+    badge.svg(badgeColor)
+        + "<path d=\"M23 27H77\"/><path d=\"M50 27V76\"/>".stroked(body)
+        + "<path d=\"M50 40L26 57L50 76Z\"/>".stroked(body, fill: body)
+}
+
+func mark(_ body: String, _ badge: Badge, _ badgeColor: String) -> String {
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"17 17 66 66\" width=\"66\" height=\"66\">"
+        + markShapes(body: body, badge: badge, badgeColor: badgeColor) + "</svg>"
+}
+
+/// The mark on the app icon's green tile, for Linux panels, where the
+/// background can be any color. No margin, since panels add their own.
+func tile(_ badge: Badge, _ badgeColor: String) -> String {
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\" width=\"100\" height=\"100\">"
+        + "<rect width=\"100\" height=\"100\" rx=\"23\" fill=\"#0A4A38\"/>"
+        + markShapes(body: "#FFFFFF", badge: badge, badgeColor: badgeColor) + "</svg>"
+}
+
+// MARK: Drawing
+
+func canvas(_ width: Int, _ height: Int, _ draw: () -> Void) -> Data {
+    let bitmap = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0)!
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+    NSGraphicsContext.current!.imageInterpolation = .high
+    draw()
+    NSGraphicsContext.restoreGraphicsState()
+    return bitmap.representation(using: .png, properties: [:])!
+}
+
+func image(_ svg: String) -> NSImage {
+    guard let image = NSImage(data: Data(svg.utf8)) else { fatalError("Could not read SVG") }
     return image
 }
 
-func writePNG(_ image: CGImage, to url: URL) {
-    guard let destination = CGImageDestinationCreateWithURL(
-        url as CFURL,
-        UTType.png.identifier as CFString,
-        1,
-        nil
-    ) else {
-        fatalError("Could not create PNG destination for \(url.path)")
-    }
-    CGImageDestinationAddImage(destination, image, nil)
-    guard CGImageDestinationFinalize(destination) else {
-        fatalError("Could not write \(url.path)")
+func png(_ svg: String, _ size: Int) -> Data {
+    canvas(size, size) { image(svg).draw(in: NSRect(x: 0, y: 0, width: size, height: size)) }
+}
+
+func write(_ data: Data, _ folder: URL, _ name: String) {
+    try! data.write(to: folder.appendingPathComponent(name))
+    print("wrote \(folder.lastPathComponent)/\(name)")
+}
+
+func wordmark(markSVG: String, text: NSColor) -> Data {
+    let descriptors =
+        CTFontManagerCreateFontDescriptorsFromURL(font as CFURL) as! [CTFontDescriptor]
+    let weight = 0x7767_6874  // 'wght'
+    let bold = CTFontDescriptorCreateCopyWithAttributes(
+        descriptors[0], [kCTFontVariationAttribute: [weight: 700]] as CFDictionary)
+    let title = NSAttributedString(
+        string: "Kotha",
+        attributes: [.font: CTFontCreateWithFontDescriptor(bold, 204, nil), .foregroundColor: text])
+    let width = 288 + 60 + Int(title.size().width.rounded(.up))
+    return canvas(width, 288) {
+        image(markSVG).draw(in: NSRect(x: 0, y: 0, width: 288, height: 288))
+        // Letter height centred on the mark, not the line box.
+        let capHeight = CTFontCreateWithFontDescriptor(bold, 204, nil).capHeight
+        let baseline = (288 - capHeight) / 2
+        let line = CTLineCreateWithAttributedString(title)
+        let context = NSGraphicsContext.current!.cgContext
+        context.textPosition = CGPoint(x: 348, y: baseline)
+        CTLineDraw(line, context)
     }
 }
 
-var sourcePixels = [UInt8](repeating: 0, count: sourceWidth * sourceHeight * 4)
-let sourceContext = context(width: sourceWidth, height: sourceHeight, pixels: &sourcePixels)
-sourceContext.draw(
-    sourceImage,
-    in: CGRect(x: 0, y: 0, width: sourceWidth, height: sourceHeight)
-)
+extension CTFont { var capHeight: CGFloat { CTFontGetCapHeight(self) } }
 
-// The supplied artwork is a JPEG composited over white. Reconstruct a smooth
-// alpha edge while unmatting the white fringe so the wordmark remains clean on
-// Kotha's light and dark surfaces.
-var extractedPixels = [UInt8](repeating: 0, count: sourcePixels.count)
-var foregroundBounds = Bounds(
-    minX: sourceWidth,
-    minY: sourceHeight,
-    maxX: 0,
-    maxY: 0
-)
+// MARK: Files
 
-for y in 0..<sourceHeight {
-    for x in 0..<sourceWidth {
-        let index = (y * sourceWidth + x) * 4
-        let red = Double(sourcePixels[index])
-        let green = Double(sourcePixels[index + 1])
-        let blue = Double(sourcePixels[index + 2])
-        let distance = max(255 - red, 255 - green, 255 - blue)
-        let alpha = max(0, min(1, (distance - 14) / 96))
+let green = "#0B6B4C"
+let redOnLight = "#D42F3C"
+let redOnDark = "#FF5A4F"
 
-        guard alpha > 0 else { continue }
+write(png(mark(green, .wave, redOnLight), 512), brand, "kotha-symbol.png")
+write(
+    wordmark(
+        markSVG: mark(green, .wave, redOnLight),
+        text: NSColor(red: 0x10 / 255, green: 0x2A / 255, blue: 0x22 / 255, alpha: 1)),
+    brand, "kotha-wordmark.png")
+write(
+    wordmark(markSVG: mark("#FFFFFF", .wave, redOnDark), text: .white),
+    brand, "kotha-wordmark-dark.png")
 
-        let unmatte: (Double) -> UInt8 = { channel in
-            let value = (channel - 255 * (1 - alpha)) / alpha
-            return UInt8(max(0, min(255, Int(value.rounded()))))
-        }
-
-        extractedPixels[index] = unmatte(red)
-        extractedPixels[index + 1] = unmatte(green)
-        extractedPixels[index + 2] = unmatte(blue)
-        extractedPixels[index + 3] = UInt8((alpha * 255).rounded())
-
-        if alpha > 0.04 {
-            foregroundBounds.include(x: x, y: y)
-        }
-    }
+// Menu bar and Windows tray. The `_dark` files are dark artwork for light bars.
+// macOS recolors every state except recording, whose wave is red.
+for (suffix, body, red) in [("", "#FFFFFF", redOnDark), ("_dark", "#000000", redOnLight)] {
+    write(png(mark(body, .wave, body), 64), resources, "tray_idle\(suffix).png")
+    write(png(mark(body, .wave, red), 64), resources, "tray_recording\(suffix).png")
+    write(png(mark(body, .dots, body), 64), resources, "tray_transcribing\(suffix).png")
+    write(png(mark(body, .exclamation, body), 64), resources, "tray_idle_warning\(suffix).png")
 }
 
-func crop(
-    pixels: [UInt8],
-    sourceWidth: Int,
-    sourceHeight: Int,
-    bounds: Bounds,
-    margin: Int,
-    keepLabels: Set<Int32>? = nil,
-    labels: [Int32]? = nil
-) -> (pixels: [UInt8], width: Int, height: Int) {
-    let minX = max(0, bounds.minX - margin)
-    let minY = max(0, bounds.minY - margin)
-    let maxX = min(sourceWidth - 1, bounds.maxX + margin)
-    let maxY = min(sourceHeight - 1, bounds.maxY + margin)
-    let width = maxX - minX + 1
-    let height = maxY - minY + 1
-    var output = [UInt8](repeating: 0, count: width * height * 4)
+// Linux panels
+write(png(tile(.wave, "#FFFFFF"), 64), resources, "kotha.png")
+write(png(tile(.wave, redOnDark), 64), resources, "recording.png")
+write(png(tile(.dots, "#FFFFFF"), 64), resources, "transcribing.png")
 
-    for y in 0..<height {
-        for x in 0..<width {
-            let sourceX = minX + x
-            let sourceY = minY + y
-            let sourceIndex = (sourceY * sourceWidth + sourceX) * 4
-            let outputIndex = (y * width + x) * 4
-
-            if let keepLabels, let labels {
-                let label = labels[sourceY * sourceWidth + sourceX]
-                if !keepLabels.contains(label) { continue }
-            }
-
-            output[outputIndex] = pixels[sourceIndex]
-            output[outputIndex + 1] = pixels[sourceIndex + 1]
-            output[outputIndex + 2] = pixels[sourceIndex + 2]
-            output[outputIndex + 3] = pixels[sourceIndex + 3]
-        }
-    }
-
-    return (output, width, height)
-}
-
-let wordmark = crop(
-    pixels: extractedPixels,
-    sourceWidth: sourceWidth,
-    sourceHeight: sourceHeight,
-    bounds: foregroundBounds,
-    margin: 20
-)
-let wordmarkImage = cgImage(
-    pixels: wordmark.pixels,
-    width: wordmark.width,
-    height: wordmark.height
-)
-writePNG(wordmarkImage, to: publicBrandURL.appendingPathComponent("kotha-wordmark.png"))
-
-// Isolate connected shapes so the combined calligraphic wave/K can serve as a
-// mark without dragging the rest of the wordmark into small icon contexts.
-var labels = [Int32](repeating: -1, count: sourceWidth * sourceHeight)
-var components: [Component] = []
-let neighborOffsets = [
-    (-1, -1), (0, -1), (1, -1),
-    (-1, 0), (1, 0),
-    (-1, 1), (0, 1), (1, 1),
+// App icons: Tauri makes every size from the 1024 px master.
+let appIcon = try! String(contentsOf: brand.appendingPathComponent("app-icon.svg"), encoding: .utf8)
+write(png(appIcon, 1024), icons, "kotha-icon-master.png")
+let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("kotha-icons")
+let tauri = Process()
+tauri.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+tauri.arguments = [
+    "bunx", "tauri", "icon", icons.appendingPathComponent("kotha-icon-master.png").path,
+    "-o", scratch.path,
 ]
-
-for y in 0..<sourceHeight {
-    for x in 0..<sourceWidth {
-        let pixelIndex = y * sourceWidth + x
-        if labels[pixelIndex] != -1 { continue }
-        let alpha = extractedPixels[pixelIndex * 4 + 3]
-        if alpha < 96 {
-            labels[pixelIndex] = -2
-            continue
-        }
-
-        let id = Int32(components.count)
-        var queue = [pixelIndex]
-        labels[pixelIndex] = id
-        var cursor = 0
-        var bounds = Bounds(minX: x, minY: y, maxX: x, maxY: y)
-
-        while cursor < queue.count {
-            let current = queue[cursor]
-            cursor += 1
-            let currentX = current % sourceWidth
-            let currentY = current / sourceWidth
-            bounds.include(x: currentX, y: currentY)
-
-            for (offsetX, offsetY) in neighborOffsets {
-                let nextX = currentX + offsetX
-                let nextY = currentY + offsetY
-                if nextX < 0 || nextX >= sourceWidth || nextY < 0 || nextY >= sourceHeight {
-                    continue
-                }
-                let next = nextY * sourceWidth + nextX
-                if labels[next] != -1 { continue }
-                if extractedPixels[next * 4 + 3] < 96 {
-                    labels[next] = -2
-                    continue
-                }
-                labels[next] = id
-                queue.append(next)
-            }
-        }
-
-        components.append(Component(id: id, count: queue.count, bounds: bounds))
-    }
+try! tauri.run()
+tauri.waitUntilExit()
+guard tauri.terminationStatus == 0 else { fatalError("tauri icon failed") }
+// Keep only the sizes already in the project (no mobile icons).
+for name in try! FileManager.default.contentsOfDirectory(atPath: icons.path)
+where name != "kotha-icon-master.png" {
+    write(try! Data(contentsOf: scratch.appendingPathComponent(name)), icons, name)
 }
-
-guard let primaryMark = components
-    .filter({ $0.bounds.minX < foregroundBounds.minX + foregroundBounds.width / 2 })
-    .max(by: { $0.count < $1.count })
-else {
-    fatalError("Could not isolate the Kotha mark")
-}
-
-var keptComponentIds: Set<Int32> = [primaryMark.id]
-var markBounds = primaryMark.bounds
-
-for component in components {
-    let centerX = component.bounds.minX + component.bounds.width / 2
-    let isAccentSized = component.count > 120 && component.count < primaryMark.count / 7
-    let isNearLowerRight =
-        centerX > primaryMark.bounds.minX + primaryMark.bounds.width * 2 / 3 &&
-        centerX < primaryMark.bounds.maxX + primaryMark.bounds.width / 4 &&
-        component.bounds.minY > primaryMark.bounds.minY + primaryMark.bounds.height / 2
-
-    if isAccentSized && isNearLowerRight {
-        keptComponentIds.insert(component.id)
-        markBounds.include(x: component.bounds.minX, y: component.bounds.minY)
-        markBounds.include(x: component.bounds.maxX, y: component.bounds.maxY)
-    }
-}
-
-let mark = crop(
-    pixels: extractedPixels,
-    sourceWidth: sourceWidth,
-    sourceHeight: sourceHeight,
-    bounds: markBounds,
-    margin: 20,
-    keepLabels: keptComponentIds,
-    labels: labels
-)
-let markImage = cgImage(pixels: mark.pixels, width: mark.width, height: mark.height)
-
-// A tighter crop around the K itself stays legible as a 24px navigation glyph.
-let symbolStartX = Int(Double(mark.width) * 0.48)
-let symbolBounds = Bounds(
-    minX: symbolStartX,
-    minY: 0,
-    maxX: mark.width - 1,
-    maxY: mark.height - 1
-)
-let symbol = crop(
-    pixels: mark.pixels,
-    sourceWidth: mark.width,
-    sourceHeight: mark.height,
-    bounds: symbolBounds,
-    margin: 0
-)
-let symbolImage = cgImage(pixels: symbol.pixels, width: symbol.width, height: symbol.height)
-writePNG(symbolImage, to: publicBrandURL.appendingPathComponent("kotha-symbol.png"))
-
-func render(width: Int, height: Int, draw: (CGContext) -> Void) -> CGImage {
-    var pixels = [UInt8](repeating: 0, count: width * height * 4)
-    let value = context(width: width, height: height, pixels: &pixels)
-    draw(value)
-    guard let image = value.makeImage() else { fatalError("Could not render asset") }
-    return image
-}
-
-func aspectFit(_ image: CGImage, in bounds: CGRect, inset: CGFloat = 0) -> CGRect {
-    let available = bounds.insetBy(dx: inset, dy: inset)
-    let scale = min(
-        available.width / CGFloat(image.width),
-        available.height / CGFloat(image.height)
-    )
-    let width = CGFloat(image.width) * scale
-    let height = CGFloat(image.height) * scale
-    return CGRect(
-        x: available.midX - width / 2,
-        y: available.midY - height / 2,
-        width: width,
-        height: height
-    )
-}
-
-let appIcon = render(width: 1024, height: 1024) { value in
-    value.setFillColor(CGColor(red: 0.957, green: 0.925, blue: 0.867, alpha: 1))
-    value.fill(CGRect(x: 0, y: 0, width: 1024, height: 1024))
-    value.draw(markImage, in: aspectFit(markImage, in: CGRect(x: 0, y: 0, width: 1024, height: 1024), inset: 68))
-}
-writePNG(appIcon, to: iconURL.appendingPathComponent("kotha-icon-master.png"))
-
-func tintedSymbol(color: CGColor, canvas: Int = 64, inset: CGFloat = 8) -> CGImage {
-    render(width: canvas, height: canvas) { value in
-        let rect = aspectFit(symbolImage, in: CGRect(x: 0, y: 0, width: canvas, height: canvas), inset: inset)
-        value.draw(symbolImage, in: rect)
-        value.setBlendMode(.sourceIn)
-        value.setFillColor(color)
-        value.fill(CGRect(x: 0, y: 0, width: canvas, height: canvas))
-        value.setBlendMode(.normal)
-    }
-}
-
-enum TrayState {
-    case idle
-    case recording
-    case transcribing
-    case warning
-}
-
-func trayAsset(color: CGColor?, state: TrayState, colored: Bool) -> CGImage {
-    render(width: 64, height: 64) { value in
-        let base = colored
-            ? symbolImage
-            : tintedSymbol(color: color ?? CGColor(gray: 1, alpha: 1))
-        let symbolRect = state == .idle
-            ? CGRect(x: 7, y: 7, width: 50, height: 50)
-            : CGRect(x: 5, y: 10, width: 44, height: 44)
-        value.draw(base, in: aspectFit(base, in: symbolRect))
-
-        let badgeColor = color ?? CGColor(red: 0.71, green: 0.18, blue: 0.12, alpha: 1)
-        value.setFillColor(badgeColor)
-
-        switch state {
-        case .idle:
-            break
-        case .recording:
-            value.fillEllipse(in: CGRect(x: 45, y: 7, width: 14, height: 14))
-        case .transcribing:
-            value.fill(CGRect(x: 45, y: 9, width: 4, height: 9))
-            value.fill(CGRect(x: 51, y: 6, width: 4, height: 15))
-            value.fill(CGRect(x: 57, y: 11, width: 4, height: 7))
-        case .warning:
-            value.fillEllipse(in: CGRect(x: 43, y: 5, width: 18, height: 18))
-            value.setBlendMode(.clear)
-            value.fill(CGRect(x: 51, y: 10, width: 2, height: 7))
-            value.fillEllipse(in: CGRect(x: 51, y: 8, width: 2, height: 2))
-            value.setBlendMode(.normal)
-        }
-    }
-}
-
-let lightGlyph = CGColor(gray: 1, alpha: 0.94)
-let darkGlyph = CGColor(red: 0.10, green: 0.12, blue: 0.10, alpha: 1)
-
-let trayAssets: [(String, CGImage)] = [
-    ("tray_idle.png", trayAsset(color: lightGlyph, state: .idle, colored: false)),
-    ("tray_recording.png", trayAsset(color: lightGlyph, state: .recording, colored: false)),
-    ("tray_transcribing.png", trayAsset(color: lightGlyph, state: .transcribing, colored: false)),
-    ("tray_idle_warning.png", trayAsset(color: lightGlyph, state: .warning, colored: false)),
-    ("tray_idle_dark.png", trayAsset(color: darkGlyph, state: .idle, colored: false)),
-    ("tray_recording_dark.png", trayAsset(color: darkGlyph, state: .recording, colored: false)),
-    ("tray_transcribing_dark.png", trayAsset(color: darkGlyph, state: .transcribing, colored: false)),
-    ("tray_idle_warning_dark.png", trayAsset(color: darkGlyph, state: .warning, colored: false)),
-    ("kotha.png", trayAsset(color: nil, state: .idle, colored: true)),
-    ("recording.png", trayAsset(color: nil, state: .recording, colored: true)),
-    ("transcribing.png", trayAsset(color: nil, state: .transcribing, colored: true)),
-]
-
-for (name, image) in trayAssets {
-    writePNG(image, to: trayURL.appendingPathComponent(name))
-}
-
-print("Generated Kotha wordmark, symbol, app-icon master, and tray states.")
-print("Primary mark component: \(primaryMark.count) px, \(primaryMark.bounds.width)x\(primaryMark.bounds.height)")
+try? FileManager.default.removeItem(at: scratch)

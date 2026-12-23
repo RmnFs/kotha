@@ -41,7 +41,40 @@ impl CurrentTrayIconState {
 pub enum AppTheme {
     Dark,
     Light,
-    Colored, // Pink/colored theme for Linux
+    Colored, // Full-color app tile for Linux
+}
+
+/// True for states macOS should draw in its own menu bar color. Recording keeps
+/// its red wave, so it is drawn as it is.
+fn is_template(state: TrayIconState) -> bool {
+    state != TrayIconState::Recording
+}
+
+/// The look of the macOS menu bar itself. It can differ from both the system
+/// theme (it follows the wallpaper) and the app's own theme setting.
+#[cfg(target_os = "macos")]
+fn macos_menu_bar_theme(tray: &TrayIcon) -> Option<AppTheme> {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{
+        NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+    };
+    use objc2_foundation::NSArray;
+
+    tray.with_inner_tray_icon(|inner| {
+        let button = inner.ns_status_item()?.button(MainThreadMarker::new()?)?;
+        // SAFETY: AppKit's appearance names are constant strings.
+        let (light, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
+        let best = button
+            .effectiveAppearance()
+            .bestMatchFromAppearancesWithNames(&NSArray::from_slice(&[light, dark]))?;
+        Some(if best.isEqualToString(dark) {
+            AppTheme::Dark
+        } else {
+            AppTheme::Light
+        })
+    })
+    .ok()
+    .flatten()
 }
 
 /// Gets the current app theme, with Linux defaulting to Colored theme
@@ -57,6 +90,16 @@ pub fn get_current_theme(app: &AppHandle) -> AppTheme {
         // invisible against the taskbar.
         #[cfg(target_os = "windows")]
         if let Some(theme) = windows_taskbar_theme() {
+            return theme;
+        }
+
+        // The tray does not exist yet when its first icon is chosen; macOS
+        // recolors that one anyway.
+        #[cfg(target_os = "macos")]
+        if let Some(theme) = app
+            .try_state::<TrayIcon>()
+            .and_then(|tray| macos_menu_bar_theme(&tray))
+        {
             return theme;
         }
 
@@ -141,7 +184,7 @@ pub fn get_icon_path(theme: AppTheme, state: TrayIconState, warning: bool) -> &'
         (AppTheme::Light, TrayIconState::Idle) => "resources/tray_idle_dark.png",
         (AppTheme::Light, TrayIconState::Recording) => "resources/tray_recording_dark.png",
         (AppTheme::Light, TrayIconState::Transcribing) => "resources/tray_transcribing_dark.png",
-        // Colored theme uses pink icons (for Linux)
+        // Colored theme uses the app tile (for Linux)
         (AppTheme::Colored, TrayIconState::Idle) => "resources/kotha.png",
         (AppTheme::Colored, TrayIconState::Recording) => "resources/recording.png",
         (AppTheme::Colored, TrayIconState::Transcribing) => "resources/transcribing.png",
@@ -163,7 +206,7 @@ pub fn change_tray_icon(app: &AppHandle, icon: TrayIconState) {
         app.path()
             .resolve(icon_path, tauri::path::BaseDirectory::Resource),
     )
-    .and_then(|image| tray.set_icon(Some(image)))
+    .and_then(|image| tray.set_icon_with_as_template(Some(image), is_template(icon)))
     {
         error!("Failed to update tray icon '{icon_path}': {err}");
     }
@@ -411,7 +454,9 @@ pub fn copy_last_transcript(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{last_transcript_text, load_tray_icon};
+    use super::{
+        get_icon_path, is_template, last_transcript_text, load_tray_icon, AppTheme, TrayIconState,
+    };
     use crate::managers::history::HistoryEntry;
 
     fn build_entry(transcription: &str, post_processed: Option<&str>) -> HistoryEntry {
@@ -439,6 +484,30 @@ mod tests {
     fn falls_back_to_raw_transcription() {
         let entry = build_entry("raw", None);
         assert_eq!(last_transcript_text(&entry), "raw");
+    }
+
+    #[test]
+    fn every_tray_icon_exists_and_loads() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for theme in [AppTheme::Dark, AppTheme::Light, AppTheme::Colored] {
+            for state in [
+                TrayIconState::Idle,
+                TrayIconState::Recording,
+                TrayIconState::Transcribing,
+            ] {
+                for warning in [false, true] {
+                    let path = root.join(get_icon_path(theme.clone(), state, warning));
+                    assert!(load_tray_icon(Ok(path.clone())).is_ok(), "{path:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_recording_icon_keeps_its_colors() {
+        assert!(!is_template(TrayIconState::Recording));
+        assert!(is_template(TrayIconState::Idle));
+        assert!(is_template(TrayIconState::Transcribing));
     }
 
     #[test]

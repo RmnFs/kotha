@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="public/brand/kotha-wordmark.png" alt="Kotha" width="420">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="public/brand/kotha-wordmark-dark.png">
+    <img src="public/brand/kotha-wordmark.png" alt="Kotha" width="300">
+  </picture>
 </p>
 
 # Kotha
