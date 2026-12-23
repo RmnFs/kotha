@@ -78,6 +78,8 @@ fn macos_menu_bar_theme(tray: &TrayIcon) -> Option<AppTheme> {
 }
 
 /// Gets the current app theme, with Linux defaulting to Colored theme
+///
+/// Main thread only once the tray exists; see `update_on_main_thread`.
 pub fn get_current_theme(app: &AppHandle) -> AppTheme {
     if cfg!(target_os = "linux") {
         // On Linux, always use the colored theme
@@ -191,13 +193,42 @@ pub fn get_icon_path(theme: AppTheme, state: TrayIconState, warning: bool) -> &'
     }
 }
 
+/// Runs a tray update as one step on the main thread, without waiting for it.
+///
+/// Every tray update must go through here. `TrayIcon` holds an `Rc`, and each of
+/// its methods clones it on the calling thread, so using it from two threads at
+/// once can free the icon while it is still in use and crash the app.
+fn update_on_main_thread(app: &AppHandle, update: impl FnOnce(&AppHandle) + Send + 'static) {
+    let app_for_update = app.clone();
+    if let Err(err) = app.run_on_main_thread(move || update(&app_for_update)) {
+        error!("Failed to schedule a tray update: {err}");
+    }
+}
+
 pub fn change_tray_icon(app: &AppHandle, icon: TrayIconState) {
-    let tray = app.state::<TrayIcon>();
-    let theme = get_current_theme(app);
-
-    // Store current state
     app.state::<CurrentTrayIconState>().set(icon);
+    refresh_tray_icon(app);
+}
 
+/// Re-applies the last known tray state, for example when only the theme or a
+/// warning changed. The state is read when the update runs, so updates queued by
+/// different threads always end on the latest one.
+pub fn refresh_tray_icon(app: &AppHandle) {
+    update_on_main_thread(app, |app| {
+        apply_tray_icon(app, app.state::<CurrentTrayIconState>().get());
+    });
+}
+
+pub fn update_tray_menu(app: &AppHandle) {
+    update_on_main_thread(app, apply_tray_menu);
+}
+
+/// Main thread only; see `update_on_main_thread`.
+fn apply_tray_icon(app: &AppHandle, icon: TrayIconState) {
+    let Some(tray) = app.try_state::<TrayIcon>() else {
+        return;
+    };
+    let theme = get_current_theme(app);
     let warning = tray_warning_active(app);
     let icon_path = get_icon_path(theme, icon, warning);
 
@@ -214,7 +245,7 @@ pub fn change_tray_icon(app: &AppHandle, icon: TrayIconState) {
 
     // Update menu based on state
     let menu_started = std::time::Instant::now();
-    update_tray_menu(app);
+    apply_tray_menu(app);
     debug!(
         "tray icon change ({:?}): icon={} set_icon={:?} menu={:?}",
         icon,
@@ -222,13 +253,6 @@ pub fn change_tray_icon(app: &AppHandle, icon: TrayIconState) {
         icon_elapsed,
         menu_started.elapsed()
     );
-}
-
-/// Re-applies the last known tray state — for when only the *theme* changed
-/// and the state itself (idle/recording/transcribing) should be preserved.
-pub fn refresh_tray_icon(app: &AppHandle) {
-    let icon = app.state::<CurrentTrayIconState>().get();
-    change_tray_icon(app, icon);
 }
 
 fn load_tray_icon(resolved_icon_path: tauri::Result<PathBuf>) -> tauri::Result<Image<'static>> {
@@ -248,7 +272,11 @@ fn version_label() -> String {
     }
 }
 
-pub fn update_tray_menu(app: &AppHandle) {
+/// Main thread only; see `update_on_main_thread`.
+fn apply_tray_menu(app: &AppHandle) {
+    let Some(tray) = app.try_state::<TrayIcon>() else {
+        return;
+    };
     let state = app.state::<CurrentTrayIconState>().get();
     let settings = settings::get_settings(app);
     let strings = get_tray_translations();
@@ -399,9 +427,7 @@ pub fn update_tray_menu(app: &AppHandle) {
         tooltip = format!("{} — {}", tooltip, warning_item.text().unwrap_or_default());
     }
 
-    let tray = app.state::<TrayIcon>();
     let _ = tray.set_menu(Some(menu));
-    let _ = tray.set_icon_as_template(true);
     let _ = tray.set_tooltip(Some(tooltip));
 }
 
@@ -413,12 +439,16 @@ fn last_transcript_text(entry: &HistoryEntry) -> &str {
 }
 
 pub fn set_tray_visibility(app: &AppHandle, visible: bool) {
-    let tray = app.state::<TrayIcon>();
-    if let Err(e) = tray.set_visible(visible) {
-        error!("Failed to set tray visibility: {}", e);
-    } else {
-        info!("Tray visibility set to: {}", visible);
-    }
+    update_on_main_thread(app, move |app| {
+        let Some(tray) = app.try_state::<TrayIcon>() else {
+            return;
+        };
+        if let Err(e) = tray.set_visible(visible) {
+            error!("Failed to set tray visibility: {}", e);
+        } else {
+            info!("Tray visibility set to: {}", visible);
+        }
+    });
 }
 
 pub fn copy_last_transcript(app: &AppHandle) {
