@@ -33,17 +33,17 @@ Kotha runs primarily from the system tray. Users configure shortcuts, microphone
 ## Brand Commitments
 
 - The user-approved product name is Kotha.
-- `/Users/rmn/Developer/Romanize/Kotha.jpeg` is the visual authority for the rebrand.
-- The recognizable wave, calligraphic K, and green-through-earth-to-vermilion color movement must be preserved when deriving production assets.
+- The red and green design approved on 2026-12-23 is the visual authority: `../design/` and `DESIGN.md`. It replaces the calligraphic K in `Kotha.jpeg`.
+- The logo is the Bangla letter ক, whose bowl is a speaker with a red sound wave. Red means listening and nothing else.
 - The interface remains a focused desktop utility; branding must not obscure tasks, state, or familiar controls.
 - Existing audio feedback sounds remain unchanged.
 
 ## Evidence on Hand
 
-- Approved Kotha wordmark: `/Users/rmn/Developer/Romanize/Kotha.jpeg`.
+- Approved design pictures, mockup and logo files: `../design/`.
 - Implemented product and Bangla architecture: `KOTHA_CODEBASE_MAP.md`.
 - Existing UI, icon components, desktop app icon set, tray states, overlay, English copy, and theme tokens in this repository.
-- No original vector artwork is available in the workspace; derived vector and small-size assets must therefore be validated against the supplied JPEG.
+- The logo is available as vector artwork: `public/brand/app-icon.svg` and `src/components/icons/KothaMark.tsx`.
 
 ## Product Principles
 

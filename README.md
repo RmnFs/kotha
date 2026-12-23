@@ -127,17 +127,17 @@ All shortcuts are configurable in Settings.
 
 Enable push-to-talk if you prefer holding the shortcut for the duration of a recording. Otherwise, press once to start and once to stop.
 
-On macOS, **Settings → General → Double-Tap Fn** adds hands-free recording: tap Fn twice to start and once to stop, for either local or Bangla transcription. Choose **English + Bangla** to use both: two taps for local, three for Bangla. The recording pill shows **EN** or **BN**. It is off by default. Kotha warns you there if macOS also uses the Fn key; to fix it, set **Press 🌐 key to** to **Do Nothing** in macOS Keyboard settings, and turn off double-tap Fn in other dictation apps.
+On macOS, **Settings → General → Double tap fn to talk** adds hands-free recording: tap Fn twice for one language, three times for the other, and once to stop. **Double tap types** chooses which language gets the double tap. The recording pill shows **EN** or **BN**. It is off by default. Kotha warns you there if macOS also uses the Fn key; to fix it, set **Press 🌐 key to** to **Do Nothing** in macOS Keyboard settings, and turn off double-tap Fn in other dictation apps.
 
 ### Configure the Bangla workflow
 
-Open **Settings → Bangla** and provide:
+Open **Settings → Models**, expand **বাংলা**, and provide:
 
 1. A Deepgram API key for Bangla speech recognition.
 2. Batch or streaming transport. Batch is the privacy-conservative default.
-3. Whether Romanization is enabled.
+3. Whether Romanization is enabled. This choice is **Write Bangla in** on the General page.
 4. A Groq, Gemini, or OpenAI API key and model name if Romanization is enabled.
-5. An optional provider timeout.
+5. An optional provider timeout, under **Show connection details**.
 
 Deepgram transcription and Romanization credentials are separate. Turning Romanization off still sends audio to Deepgram, but the resulting transcript is pasted directly without being sent to a language-model provider.
 
@@ -153,7 +153,7 @@ Kotha uses the application identifier `rmn.kotha`:
 - Windows: `%APPDATA%\rmn.kotha\`
 - Linux: `~/.config/rmn.kotha/`
 
-Downloaded and user-provided models are stored under the `models` directory inside that location. Use **Settings → About → App Data Directory** to open the exact directory for the current installation.
+Downloaded and user-provided models are stored under the `models` directory inside that location. Use **Settings → About** to open the exact directory for the current installation.
 
 Portable Windows installations keep settings and models in a `Data` directory beside the executable.
 
@@ -309,7 +309,7 @@ Enable Debug Mode with `Cmd+Shift+D` on macOS or `Ctrl+Shift+D` on Windows/Linux
 
 ### Logs
 
-Open **Settings → About → Log Directory**. Before sharing a log, remove transcript text, prompts, endpoints, file paths, API keys, and any other private information. Reproducible bugs can be reported through [GitHub Issues](https://github.com/RmnFs/kotha/issues).
+Open **Settings → About → Log folder**. Before sharing a log, remove transcript text, prompts, endpoints, file paths, API keys, and any other private information. Reproducible bugs can be reported through [GitHub Issues](https://github.com/RmnFs/kotha/issues).
 
 ## Development
 

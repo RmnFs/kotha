@@ -29,10 +29,16 @@ Kotha/
 ├── src/
 │   ├── App.tsx                                  # listens for Bangla error events
 │   ├── bindings.ts                              # generated command/settings types
-│   ├── components/settings/bangla/
-│   │   ├── BanglaSettings.tsx                   # Deepgram + Romanization settings UI
-│   │   └── BanglaDiagnosticCard.tsx             # latest Debug Mode summary/details
-│   ├── components/settings/DoubleTapFn.tsx      # Fn tap route selector
+│   ├── components/Sidebar.tsx                   # page list (SECTIONS_CONFIG)
+│   ├── components/ui/SettingsPage.tsx           # row layout for settings pages (see §8)
+│   ├── components/settings/models/
+│   │   ├── ModelsSettings.tsx                   # Models page: English and বাংলা sections
+│   │   ├── EnglishSection.tsx                   # local models: use, download, delete, search
+│   │   └── BanglaSection.tsx                    # Deepgram + Romanization settings UI
+│   ├── components/settings/general/RouteCards.tsx   # বাংলা and English cards on General
+│   ├── components/settings/general/BanglaScript.tsx # English letters or Bangla script
+│   ├── components/settings/bangla/BanglaDiagnosticCard.tsx # latest Debug Mode summary/details
+│   ├── components/settings/DoubleTapFn.tsx      # Fn taps on/off and which language is the double tap
 │   ├── components/settings/FnKeyWarning.tsx     # warns when macOS also uses Fn
 │   ├── components/settings/FnKeyPrompt.tsx      # asks for Do Nothing when Fn taps are turned on
 │   ├── i18n/locales/en/translation.json         # English Bangla and overlay copy
@@ -146,7 +152,7 @@ Do not replace the local `TranscribeAction` path when changing Bangla behavior. 
 
 ### Double-tap and triple-tap Fn (macOS)
 
-`settings.rs::DoubleTapFn` (`off` by default, `local`, `bangla`, or `local_and_bangla`) selects which existing binding the taps start. With `local_and_bangla`, a double tap starts local and a triple tap starts Bangla; a double tap then waits `TRIPLE_TAP_GAP` for a possible third tap. The single-route choices never wait. `shortcut/double_tap.rs` runs an observe-only `handy_keys::KeyboardListener` while the setting is on and the HandyKeys implementation is active; `reconcile` starts or stops it at startup, when the setting changes, and when the keyboard implementation changes. `HotkeyManager` cannot be used because it does not report other keys, which are needed to reject Fn+Delete, Fn+Arrow, and typing between taps. Key identity is never logged.
+`settings.rs::DoubleTapFn` (`off` by default, `local_and_bangla`, or `bangla_and_local`) selects which existing binding the taps start. The first name is the double tap, the second the triple tap. A double tap waits `TRIPLE_TAP_GAP` for a possible third tap. Older versions could save one language only: `local` now loads as `local_and_bangla` and `bangla` as `bangla_and_local`, so the double tap keeps its language. `shortcut/double_tap.rs` runs an observe-only `handy_keys::KeyboardListener` while the setting is on and the HandyKeys implementation is active; `reconcile` starts or stops it at startup, when the setting changes, and when the keyboard implementation changes. `HotkeyManager` cannot be used because it does not report other keys, which are needed to reject Fn+Delete, Fn+Arrow, and typing between taps. Key identity is never logged.
 
 To change how quick the taps must be, edit the numbers in `shortcut/tap_timing.rs`; the tests are written relative to them.
 
@@ -325,26 +331,33 @@ Closing the window only hides it (`lib.rs`, `WindowEvent::CloseRequested`). With
 
 On a MacBook with a notch, macOS can hide the menu bar icon behind it when the menu bar is full. The user then sees neither icon, and the tray menu and its warnings are out of reach, so never make the tray the only way to reach something. On 2026-12-17 the Dock also drew the icon at almost zero size after the setting was changed; `killall Dock` fixed it.
 
+The menu bar icon is drawn by macOS in its own color (a template image), except while recording, when the red wave has to show. `tray.rs::macos_menu_bar_theme` then picks the light or dark artwork from the look of the menu bar itself, because that can differ from both the system theme and Kotha's theme setting.
+
 ### Visible outcomes while the settings window is closed
 
 Kotha normally runs from the tray, so every Bangla failure is also shown outside the settings window:
 
 - **Overlay notice.** `overlay.rs::show_overlay_notice` shows a one-line message in the compact overlay (`notice` state in `RecordingOverlay.tsx`, text from `overlay.notice.*`) and hides it after 2–5 seconds. `bangla_notice.rs` is the single table that maps each STT error, Romanization fallback, paste failure, and microphone start failure to a message key, tone, duration, and a `setup_problem` flag. Fallback notices ("Pasted Bangla · …") are shown only after the paste call returns; a failed paste replaces the fallback notice. Cancellation shows nothing. With overlay style None, no notice is shown and the overlay is simply hidden.
 - **Overlay generation counter.** Every overlay show and hide increments `OVERLAY_GENERATION`. Delayed hides (notice auto-hide and the 300 ms fade-out in `hide_recording_overlay`) only hide the window if nothing was shown since, so a stale timer cannot hide a newer recording's overlay.
-- **Tray warning.** A notice with `setup_problem` (missing/rejected key, invalid configuration, model unavailable, permission denied) raises `tray.rs::BANGLA_SETUP_WARNING`: the idle icon gets the warning badge and the menu shows "Bangla setup needs attention", which opens settings on the Bangla page through the `open-settings-section` event. The flag lives only in process memory and clears when any Bangla setting is saved (the ten setters in `shortcut/mod.rs`), when a later Bangla run pastes without a notice, or on restart. The colored Linux theme has no warning artwork, so only the menu item appears there.
+- **Tray warning.** A notice with `setup_problem` (missing/rejected key, invalid configuration, model unavailable, permission denied) raises `tray.rs::BANGLA_SETUP_WARNING`: the idle icon gets the warning badge and the menu shows "Bangla setup needs attention", which opens Models with বাংলা expanded: `App.tsx` handles the `open-settings-section` event's `"bangla"` value itself. The flag lives only in process memory and clears when any Bangla setting is saved (the ten setters in `shortcut/mod.rs`), when a later Bangla run pastes without a notice, or on restart. The colored Linux theme has no warning artwork, so only the menu item appears there.
 
 `src/App.tsx` still shows toasts for `bangla-transcription-error`, `bangla-romanization-error`, and the content-free `bangla-recording-limit-reached` event when the settings window is open. The limit event is informational: it tells the user that the first two minutes are being processed. `src/i18n/locales/en/translation.json` contains the `bangla.*` and `overlay.romanizing` resources.
 
 ## 8. Settings and typed IPC
 
-The Bangla settings panel is `src/components/settings/bangla/BanglaSettings.tsx`. Its normal configuration contains two independent groups:
+Settings pages are wrapped in `ui/SettingsPage.tsx`, which switches the shared setting components to plain rows with visible help text (`ui/settingsRows.ts`). Debug and Post Process are not wrapped and keep the boxed layout. `DESIGN.md` has the visual rules.
 
-1. **Bangla transcription:** fixed Deepgram provider label, batch/streaming selector, endpoint, model, and Deepgram API key.
-2. **Romanization:** an enabled toggle (default on), then the Groq/Gemini/OpenAI selector, provider-scoped API key, provider-scoped free-form model name, and timeout. The configuration controls are disabled—but retained—when Romanization is off.
+The Bangla settings are the বাংলা section of the Models page, `src/components/settings/models/BanglaSection.tsx`:
 
-When global Debug Mode is enabled, `BanglaDiagnosticCard.tsx` adds a **Last Bangla diagnostic** group below those settings. Its default summary shows post-release total, STT time/provider/model/transport, Romanization time/provider/model, and the terminal result. The expandable details show the content-free stage timings and optional provider metadata described below. The clear action removes the current snapshot. When Debug Mode is off, the card is not mounted.
+1. **Hearing Bangla:** Deepgram API key and when audio is sent (batch or streaming).
+2. **English letters:** the Groq/Gemini/OpenAI selector and provider-scoped API key. Hidden when Romanization is off.
+3. **Show connection details:** Deepgram endpoint and model, the provider-scoped Romanization model name, and the timeout.
 
-`src-tauri/src/bangla_diagnostics.rs` owns one `Option<BanglaDiagnostic>` behind a process-memory mutex; it is not part of `AppSettings`, history, or any file. `get_latest_bangla_diagnostic` lets a newly opened Bangla page fetch the most recent snapshot, while `BanglaDiagnosticEvent` updates an already open page (`diagnostic: null` clears it). `clear_latest_bangla_diagnostic` clears it explicitly. Disabling Debug Mode also clears it in the backend, and `publish` rechecks Debug Mode so an operation that finishes late cannot repopulate the snapshot.
+Romanization itself is turned on or off by **Write Bangla in** on the General page (`BanglaScript.tsx`). The saved keys and models are kept when it is off.
+
+When global Debug Mode is enabled, `BanglaDiagnosticCard.tsx` adds a **Last Bangla diagnostic** group to the বাংলা section. Its default summary shows post-release total, STT time/provider/model/transport, Romanization time/provider/model, and the terminal result. The expandable details show the content-free stage timings and optional provider metadata described below. The clear action removes the current snapshot. When Debug Mode is off, the card is not mounted.
+
+`src-tauri/src/bangla_diagnostics.rs` owns one `Option<BanglaDiagnostic>` behind a process-memory mutex; it is not part of `AppSettings`, history, or any file. `get_latest_bangla_diagnostic` lets a newly opened বাংলা section fetch the most recent snapshot, while `BanglaDiagnosticEvent` updates an already open page (`diagnostic: null` clears it). `clear_latest_bangla_diagnostic` clears it explicitly. Disabling Debug Mode also clears it in the backend, and `publish` rechecks Debug Mode so an operation that finishes late cannot repopulate the snapshot.
 
 The Rust setters are in `src-tauri/src/shortcut/mod.rs` and are registered in `src-tauri/src/lib.rs`:
 
@@ -394,7 +407,7 @@ Add a `BanglaRomanizationProvider` implementation (or make the existing dispatch
 1. provider constants and `romanize_bangla` dispatch;
 2. provider-scoped default API-key/model maps and migration in `settings.rs`;
 3. provider validation in the four Romanization setters in `shortcut/mod.rs`;
-4. provider option/label in `BanglaSettings.tsx` and the English resource;
+4. provider option/label in `BanglaSection.tsx` and the English resource;
 5. request/response/status mapping tests that do not expose real credentials.
 
 Preserve the single result contract and the action-level fallback rule.
@@ -430,6 +443,7 @@ Relevant Rust tests live beside the code:
 - `settings.rs`: Bangla binding/default migration, persisted Romanization opt-out, and provider maps without overwriting configured values.
 - `transcription_mode.rs` and `transcription_coordinator.rs`: Bangla mode identity, PTT/release behavior, and which recordings an Fn tap may start or stop.
 - `shortcut/double_tap.rs`: single, double, and triple tap timing, Fn combinations, typing between taps, and missed-event recovery.
+- `tray.rs`: every tray icon exists, and only the recording icon keeps its colors.
 - `shortcut/fn_key.rs`: mapping of known, unset, and unknown macOS Fn key values, and which of them block recording.
 - `audio_toolkit/audio/recorder.rs` and `resampler.rs`: the final audio block and resampler tail are kept, and nothing leaks into the next recording.
 - `actions.rs`: cancellation helper, session-scoped deadline matching, overlay behavior, and stable diagnostic outcome categorization.
