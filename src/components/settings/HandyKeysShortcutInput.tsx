@@ -144,14 +144,13 @@ export const HandyKeysShortcutInput: React.FC<HandyKeysShortcutInputProps> = ({
             currentKeysRef.current = hotkey_string;
             setCurrentKeys(hotkey_string);
           } else if (!is_key_down && key) {
-            // The main key was released — commit the keyed combo. The release
-            // event's hotkey_string still contains the key, so it works even
-            // if the key-down was somehow missed. Never fall back to a
-            // modifier-only capture here: that's how bindings used to get
-            // silently overwritten with just the modifier (issue #1578).
-            const keysToCommit = keyedShortcutRef.current || hotkey_string;
-            if (keysToCommit) {
-              await commitAndStop(keysToCommit);
+            // The main key was released — commit the keyed combo. Ignore a
+            // release whose key-down came before recording started, such as
+            // the Return that opened it. Never fall back to a modifier-only
+            // capture here: that's how bindings used to get silently
+            // overwritten with just the modifier (issue #1578).
+            if (keyedShortcutRef.current) {
+              await commitAndStop(keyedShortcutRef.current);
             }
           } else if (
             !is_key_down &&

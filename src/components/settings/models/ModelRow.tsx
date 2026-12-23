@@ -16,7 +16,6 @@ interface ModelRowProps {
   percentage: number;
   /** MB/s, or 0 while unknown. */
   speed: number;
-  confirmingDelete: boolean;
   onUse: () => void;
   onDownload: () => void;
   onCancel: () => void;
@@ -28,7 +27,6 @@ export const ModelRow: React.FC<ModelRowProps> = ({
   status,
   percentage,
   speed,
-  confirmingDelete,
   onUse,
   onDownload,
   onCancel,
@@ -82,29 +80,35 @@ export const ModelRow: React.FC<ModelRowProps> = ({
         </Button>
       </div>
     );
-  } else if (status === "available") {
-    const deleteText = confirmingDelete
-      ? t("settings.models.english.confirmDelete")
-      : t("common.delete");
+  } else if (status === "available" || status === "active") {
     controls = (
       <div className="flex flex-wrap items-center gap-1.5">
         <Button
-          variant={confirmingDelete ? "danger" : "ghost"}
+          variant="ghost"
           size="row"
-          aria-label={label(deleteText)}
+          aria-label={label(t("common.delete"))}
           onClick={onDelete}
         >
-          {deleteText}
+          {t("common.delete")}
         </Button>
-        <Button
-          variant="secondary"
-          size="row"
-          className="min-w-22"
-          aria-label={label(t("settings.models.english.use"))}
-          onClick={onUse}
-        >
-          {t("settings.models.english.use")}
-        </Button>
+        {status === "active" ? (
+          <span
+            role="status"
+            className="min-w-22 text-center text-base font-semibold"
+          >
+            {t("settings.models.english.inUse")}
+          </span>
+        ) : (
+          <Button
+            variant="secondary"
+            size="row"
+            className="min-w-22"
+            aria-label={label(t("settings.models.english.use"))}
+            onClick={onUse}
+          >
+            {t("settings.models.english.use")}
+          </Button>
+        )}
       </div>
     );
   } else if (status === "downloadable") {
@@ -120,7 +124,6 @@ export const ModelRow: React.FC<ModelRowProps> = ({
     );
   } else {
     const key = {
-      active: "inUse",
       switching: "starting",
       verifying: "verifying",
       extracting: "extracting",

@@ -1,5 +1,6 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ask } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import type { ModelInfo } from "@/bindings";
 import type { ModelCardStatus } from "@/components/onboarding";
@@ -38,9 +39,7 @@ export const EnglishSection: React.FC<EnglishSectionProps> = ({
   const [showAll, setShowAll] = useState(false);
   const [query, setQuery] = useState("");
   const [switchingId, setSwitchingId] = useState<string | null>(null);
-  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(
-    null,
-  );
+  const askingToDelete = useRef(false);
   const {
     models,
     currentModel,
@@ -103,7 +102,6 @@ export const EnglishSection: React.FC<EnglishSectionProps> = ({
   };
 
   const use = async (modelId: string) => {
-    setConfirmingDeleteId(null);
     setSwitchingId(modelId);
     try {
       if (!(await selectModel(modelId))) showStoreError();
@@ -112,13 +110,26 @@ export const EnglishSection: React.FC<EnglishSectionProps> = ({
     }
   };
 
-  const remove = async (modelId: string) => {
-    if (confirmingDeleteId !== modelId) {
-      setConfirmingDeleteId(modelId);
-      return;
+  const remove = async (model: ModelInfo) => {
+    // A double click must not open the question twice.
+    if (askingToDelete.current) return;
+    askingToDelete.current = true;
+    try {
+      const confirmed = await ask(
+        t(
+          model.id === currentModel
+            ? "settings.models.english.deleteActiveConfirm"
+            : "settings.models.english.deleteConfirm",
+          { modelName: getTranslatedModelName(model, t) },
+        ),
+        { title: t("settings.models.english.deleteTitle"), kind: "warning" },
+      );
+      if (confirmed && !(await deleteModel(model.id))) showStoreError();
+    } catch (error) {
+      toast.error(String(error));
+    } finally {
+      askingToDelete.current = false;
     }
-    setConfirmingDeleteId(null);
-    if (!(await deleteModel(modelId))) showStoreError();
   };
 
   const downloadingId = Object.keys(downloadingModels)[0];
@@ -165,11 +176,10 @@ export const EnglishSection: React.FC<EnglishSectionProps> = ({
             status={statusOf(model)}
             percentage={downloadProgress[model.id]?.percentage ?? 0}
             speed={downloadStats[model.id]?.speed ?? 0}
-            confirmingDelete={confirmingDeleteId === model.id}
             onUse={() => void use(model.id)}
             onDownload={() => void downloadModel(model.id)}
             onCancel={() => void cancelDownload(model.id)}
-            onDelete={() => void remove(model.id)}
+            onDelete={() => void remove(model)}
           />
         ))}
         {visibleModels.length === 0 && (

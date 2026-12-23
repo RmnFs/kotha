@@ -78,6 +78,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [loadedSrc, setLoadedSrc] = useState<string | null>(initialSrc ?? null);
   const [isLoading, setIsLoading] = useState(false);
+  const [hasStarted, setHasStarted] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement>(null);
   const src = loadedSrc;
@@ -151,6 +152,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
     const handlePlay = () => {
       group?.requestPlayback(audio);
       setIsPlaying(true);
+      setHasStarted(true);
     };
     const handlePause = () => {
       group?.releasePlayback(audio);
@@ -327,7 +329,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
           isPlaying,
           isLoading,
           toggle: () => void togglePlay(),
-          seekBar: isPlaying || isDragging ? seekBar : null,
+          seekBar: hasStarted ? seekBar : null,
         })}
       </>
     );

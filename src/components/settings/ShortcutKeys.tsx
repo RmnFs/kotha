@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useOsType } from "../../hooks/useOsType";
 import { formatKeycaps, formatKeyCombination } from "../../lib/utils/keyboard";
@@ -31,6 +31,21 @@ export const ShortcutKeys: React.FC<ShortcutKeysProps> = ({
   const osType = useOsType();
   const row = useSettingRow();
   const recording = recordingText !== null;
+  const pressedToRecord = useRef(false);
+
+  // Start on release, not on press, so the Return or Space that opens the
+  // recorder is never taken as the new shortcut. Keys pressed while recording
+  // must not click the button either.
+  const handleKey = (event: React.KeyboardEvent) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    if (event.type === "keydown") {
+      pressedToRecord.current = !recording;
+    } else if (pressedToRecord.current) {
+      pressedToRecord.current = false;
+      onRecord();
+    }
+  };
 
   if (row) {
     const keys = formatKeycaps(binding, osType);
@@ -53,6 +68,8 @@ export const ShortcutKeys: React.FC<ShortcutKeysProps> = ({
           type="button"
           ref={recordingRef}
           onClick={onRecord}
+          onKeyDown={handleKey}
+          onKeyUp={handleKey}
           aria-label={
             recording
               ? undefined

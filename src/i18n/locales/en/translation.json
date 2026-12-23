@@ -277,7 +277,9 @@
         "verifying": "Checking…",
         "extracting": "Unpacking…",
         "cancel": "Cancel",
-        "confirmDelete": "Confirm delete",
+        "deleteTitle": "Delete model",
+        "deleteConfirm": "Delete {{modelName}}? To use it again, you will have to put it back or download it.",
+        "deleteActiveConfirm": "Delete {{modelName}}? You are using it now, so English dictation will stop until you choose another model.",
         "all": {
           "title": "All models",
           "description": "More choices, bigger and smaller.",
