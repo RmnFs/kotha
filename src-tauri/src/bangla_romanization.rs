@@ -30,6 +30,8 @@ const OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 const GEMINI_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta";
 const GROQ_GPT_OSS_20B_MODEL: &str = "openai/gpt-oss-20b";
 const GROQ_GPT_OSS_120B_MODEL: &str = "openai/gpt-oss-120b";
+const OPENAI_GPT_5_6_LUNA_MODEL: &str = "gpt-5.6-luna";
+const OPENAI_GPT_6_LUNA_MODEL: &str = "gpt-6-luna";
 
 /// A versioned, internal-only prompt. It is intentionally not shared with the
 /// optional English post-processing prompt collection. Every provider receives
@@ -481,7 +483,7 @@ fn openai_compatible_request(
     prompt: &str,
     bangla_text: &str,
 ) -> Value {
-    json!({
+    let mut request = json!({
         "model": model,
         "stream": false,
         "response_format": openai_compatible_response_format(provider_id, model),
@@ -489,7 +491,18 @@ fn openai_compatible_request(
             { "role": "system", "content": prompt },
             { "role": "user", "content": bangla_text }
         ]
-    })
+    });
+    if provider_id == OPENAI_PROVIDER_ID && supports_no_reasoning(model) {
+        request["reasoning_effort"] = json!("none");
+    }
+    request
+}
+
+/// OpenAI models that accept `reasoning_effort: "none"`. Romanization does not
+/// need reasoning, and their default (medium) adds seconds to every paste.
+/// Other models may reject the value, so they keep their own default.
+fn supports_no_reasoning(model: &str) -> bool {
+    matches!(model, OPENAI_GPT_5_6_LUNA_MODEL | OPENAI_GPT_6_LUNA_MODEL)
 }
 
 /// Groq guarantees schema-conforming output for its GPT-OSS models. Other
@@ -885,6 +898,20 @@ mod tests {
         assert_eq!(groq["messages"][0]["content"], prompt);
         assert_eq!(openai["messages"][0]["content"], prompt);
         assert_eq!(gemini["systemInstruction"]["parts"][0]["text"], prompt);
+    }
+
+    #[test]
+    fn reasoning_is_off_only_for_openai_models_that_allow_it() {
+        let effort = |provider_id, model| {
+            openai_compatible_request(provider_id, model, "prompt", "আমি ভালো আছি")
+                .get("reasoning_effort")
+                .cloned()
+        };
+        for model in [OPENAI_GPT_5_6_LUNA_MODEL, OPENAI_GPT_6_LUNA_MODEL] {
+            assert_eq!(effort(OPENAI_PROVIDER_ID, model), Some(json!("none")));
+        }
+        assert_eq!(effort(OPENAI_PROVIDER_ID, "example-model"), None);
+        assert_eq!(effort(GROQ_PROVIDER_ID, GROQ_GPT_OSS_120B_MODEL), None);
     }
 
     #[test]
