@@ -292,7 +292,6 @@
   display: flex;
   align-items: center;
   gap: 3px;
-  padding-left: 8px; /* clear of the language label */
   height: 18px;
   flex: none;
 }
