@@ -8,6 +8,8 @@
 //! Do not log API keys, Bangla input, Romanized output, prompt content, raw
 //! response bodies, or provider URLs from this module.
 
+mod prepared;
+
 use crate::bangla_transcription::CancellationContext;
 use crate::settings::AppSettings;
 use log::debug;
@@ -19,6 +21,8 @@ use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::time::{Duration, Instant};
+
+pub(crate) use prepared::PreparedRomanization;
 
 pub(crate) const GROQ_PROVIDER_ID: &str = "groq";
 pub(crate) const GEMINI_PROVIDER_ID: &str = "gemini";
@@ -148,6 +152,7 @@ pub(crate) struct RomanizationDiagnostics {
     pub provider_output_tokens: Option<u64>,
     pub provider_thinking_tokens: Option<u64>,
     pub request_id: Option<String>,
+    pub used_prepared_connection: bool,
 }
 
 #[derive(Debug)]
@@ -247,13 +252,27 @@ pub(crate) fn check_romanization_setup(settings: &AppSettings) -> Result<(), Rom
     }
 }
 
+/// `prepared` is a connection opened when the recording started, if there is
+/// one. When it cannot be used, the normal request is sent instead.
 pub(crate) async fn romanize_bangla(
     input: RomanizationInput,
     settings: &AppSettings,
     cancellation: CancellationContext,
+    prepared: Option<PreparedRomanization>,
 ) -> RomanizationAttempt {
     if cancellation.is_cancelled() {
         return RomanizationAttempt::failed(RomanizationError::Cancelled);
+    }
+    if let Some(prepared) = prepared {
+        match romanize_prepared(prepared, &input, settings).await {
+            Ok(attempt) => return attempt,
+            Err(reason) => {
+                debug!("Prepared Romanization failed ({reason}); sending a normal request")
+            }
+        }
+        if cancellation.is_cancelled() {
+            return RomanizationAttempt::failed(RomanizationError::Cancelled);
+        }
     }
     let prompt = match romanization_prompt() {
         Ok(prompt) => prompt,
@@ -284,6 +303,24 @@ pub(crate) async fn romanize_bangla(
         }
         _ => RomanizationAttempt::failed(RomanizationError::UnsupportedProvider),
     }
+}
+
+async fn romanize_prepared(
+    prepared: PreparedRomanization,
+    input: &RomanizationInput,
+    settings: &AppSettings,
+) -> Result<RomanizationAttempt, &'static str> {
+    let reply = prepared.finish(&input.bangla_text, settings).await?;
+    let result = parse_json_result(Some(&reply.content)).map_err(RomanizationError::event_code)?;
+    Ok(RomanizationAttempt::new(
+        Ok(result),
+        RomanizationDiagnostics {
+            provider_prompt_tokens: reply.prompt_tokens,
+            provider_output_tokens: reply.output_tokens,
+            used_prepared_connection: true,
+            ..Default::default()
+        },
+    ))
 }
 
 struct OpenAiCompatibleProvider {

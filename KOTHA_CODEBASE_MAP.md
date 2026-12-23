@@ -245,9 +245,21 @@ Romanization error codes are `missing_configuration`, `unsupported_provider`, `i
 | `gemini`    | `POST /v1beta/models/{model}:generateContent` | `x-goog-api-key`        | `gemini-3.1-flash-lite` |
 | `openai`    | `POST /chat/completions`                      | `Authorization: Bearer` | `gpt-5.6-luna`          |
 
-Groq and OpenAI request `stream: false`. Groq uses strict JSON Schema output for the GPT-OSS 20B/120B model IDs and JSON-object output for other user-entered Groq models; OpenAI uses JSON-object output. Gemini sends the same prompt in `systemInstruction`, uses JSON MIME type plus an object schema, and reads the first candidate part. All adapters require a JSON object containing a string `romanized_text`; malformed/missing/blank output is an error.
+Groq and OpenAI request `stream: false`. OpenAI's `gpt-6-luna` and `gpt-5.6-luna` also get `reasoning_effort: none`. Groq uses strict JSON Schema output for the GPT-OSS 20B/120B model IDs and JSON-object output for other user-entered Groq models; OpenAI uses JSON-object output. Gemini sends the same prompt in `systemInstruction`, uses JSON MIME type plus an object schema, and reads the first candidate part. All adapters require a JSON object containing a string `romanized_text`; malformed/missing/blank output is an error.
 
 The adapters measure request-to-response-headers and response-download/parse durations without retaining response content. Groq/OpenAI-compatible usage fields may add queue, prompt, completion, total server times, and prompt/output token counts. Gemini usage metadata may add prompt, candidate/output, and thinking-token counts. A provider request ID is accepted only from the known `x-request-id`, `x-groq-request-id`, or `x-goog-request-id` response headers.
+
+### Prepared OpenAI connection
+
+`src-tauri/src/bangla_romanization/prepared.rs` opens a WebSocket to OpenAI's Responses API when a Bangla recording starts and sends the prompt with `generate: false`. When the transcript is ready, only the Bangla text is sent, linked by `previous_response_id`. In a test of 18 pairs this cut the typical wait from 1.31 s to 0.59 s.
+
+- It is used only for OpenAI with `gpt-6-luna` or `gpt-5.6-luna`, the models that run with `reasoning_effort: none`.
+- `BanglaRecordingStart` owns the `PreparedRomanization`. Dropping it closes the connection, which covers cancelling and failed transcription.
+- On any failure, `romanize_bangla` sends the normal request once. Text waits at most 1 s for a connection that is not ready, and 3 s of silence counts as a dead connection.
+- If the provider, key or model changed during the recording, the connection is not used.
+- History's Re-transcribe always uses the normal request.
+- With Debug Mode on, the `bangla_latency` log line has `romanization_transport=prepared` or `request`.
+- `lib.rs` keeps the `tungstenite` library at debug level, because its trace logs print keys and dictated text.
 
 ### Prompt editing contract
 

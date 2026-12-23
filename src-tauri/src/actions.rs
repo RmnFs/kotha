@@ -8,8 +8,8 @@ use crate::bangla_notice::{
     stt_failure_notice, BanglaNotice, PASTE_FAILED_COPIED_NOTICE, PASTE_FAILED_NOTICE,
 };
 use crate::bangla_romanization::{
-    check_romanization_setup, romanize_bangla, RomanizationDiagnostics, RomanizationError,
-    RomanizationInput,
+    check_romanization_setup, romanize_bangla, PreparedRomanization, RomanizationDiagnostics,
+    RomanizationError, RomanizationInput,
 };
 use crate::bangla_transcription::{
     check_bangla_stt_setup, transcribe_bangla, BanglaStreamingManager, CancellationContext,
@@ -65,6 +65,8 @@ struct BanglaRecordingStart {
     stt_provider: String,
     stt_model: String,
     streaming: bool,
+    /// Dropping this, as a cancelled recording does, closes the connection.
+    prepared_romanization: Option<PreparedRomanization>,
 }
 
 static BANGLA_RECORDING_START: Lazy<Mutex<Option<BanglaRecordingStart>>> =
@@ -199,7 +201,7 @@ impl BanglaLatency {
         });
 
         debug!(
-            "bangla_latency outcome={} stt_provider={} stt_model={} stt_transport={} romanization_enabled={} romanization_provider={} romanization_model={} recording_stop_reason={} recording_to_terminal_ms={} post_stop_total_ms={} audio_duration_ms={} recorder_stop_ms={} stt_finalize_ms={} stt_ms={} romanization_ms={} romanization_headers_ms={} romanization_body_ms={} paste_queue_ms={} paste_call_ms={}",
+            "bangla_latency outcome={} stt_provider={} stt_model={} stt_transport={} romanization_enabled={} romanization_provider={} romanization_model={} recording_stop_reason={} recording_to_terminal_ms={} post_stop_total_ms={} audio_duration_ms={} recorder_stop_ms={} stt_finalize_ms={} stt_ms={} romanization_ms={} romanization_transport={} romanization_headers_ms={} romanization_body_ms={} paste_queue_ms={} paste_call_ms={}",
             outcome,
             self.stt_provider,
             self.stt_model,
@@ -215,6 +217,11 @@ impl BanglaLatency {
             self.stt_finalize_ms.unwrap_or(0),
             self.stt_ms,
             self.romanization_ms,
+            if self.romanization_diagnostics.used_prepared_connection {
+                "prepared"
+            } else {
+                "request"
+            },
             self.romanization_diagnostics
                 .request_headers_ms
                 .unwrap_or(0),
@@ -492,6 +499,9 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
                 .cloned()
                 .unwrap_or_default(),
             streaming: use_streaming,
+            prepared_romanization: should_romanize_bangla(&settings)
+                .then(|| PreparedRomanization::start(&settings))
+                .flatten(),
         });
         shortcut::register_cancel_shortcut(app);
 
@@ -848,7 +858,12 @@ fn stop_bangla_recording(
                 };
                 let romanization_started_at = Instant::now();
                 let Some(romanization) = complete_unless_cancelled(
-                    romanize_bangla(input, &settings, cancellation),
+                    romanize_bangla(
+                        input,
+                        &settings,
+                        cancellation,
+                        recording_start.prepared_romanization,
+                    ),
                     || rm.was_cancelled_since(cancel_generation),
                 )
                 .await
@@ -981,7 +996,7 @@ pub(crate) async fn retranscribe_bangla(
 
     let romanized = match RomanizationInput::new(raw_bangla.clone()) {
         Ok(input) => {
-            romanize_bangla(input, &settings, never_cancelled)
+            romanize_bangla(input, &settings, never_cancelled, None)
                 .await
                 .result
         }
@@ -2075,6 +2090,7 @@ mod tests {
             stt_provider: "deepgram".to_string(),
             stt_model: "nova-3".to_string(),
             streaming: true,
+            prepared_romanization: None,
         };
 
         assert!(bangla_recording_matches(
