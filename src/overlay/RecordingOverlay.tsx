@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Info, TriangleAlert } from "lucide-react";
 import "./RecordingOverlay.css";
 import { commands, events } from "@/bindings";
 import type {
@@ -304,17 +305,14 @@ const RecordingOverlay: React.FC = () => {
 
   // ---- Notice: one line of status text after an operation ends ----
   if (state === "notice" && notice) {
+    const NoticeIcon = notice.kind === "info" ? Info : TriangleAlert;
     return (
       <div
         className={`ov-stage ${position} ov-fade ${isVisible ? "show" : ""}`}
       >
-        <div
-          className={`scard compact cnotice ${notice.kind}`}
-          role="status"
-          aria-live="polite"
-        >
+        <div className="scard compact cnotice" role="status" aria-live="polite">
           <div className="snotice">
-            <span className="snotice-icon" aria-hidden="true" />
+            <NoticeIcon className="snotice-icon" aria-hidden="true" />
             <span className="snotice-text">
               {t(`overlay.notice.${notice.message_key}`, {
                 defaultValue: t("overlay.notice.generic_error"),

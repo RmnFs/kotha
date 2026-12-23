@@ -1,52 +1,24 @@
 @import "../styles/theme.css";
 
 :root {
-  --s-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  /* Near-opaque app surface (theme.css --color-background at 98%). Auto-flips
-     light/dark with --color-background, so no dark-mode override is needed. */
-  --s-surface: color-mix(in srgb, var(--color-background) 98%, transparent);
-  /* Kotha's vermilion is the state accent; the waveform carries the full
-     wordmark movement from forest through earth into vermilion. */
+  /* Colors come from the shared palette (theme.css), which already follows the
+     light/dark setting. Red is only for listening: the dot, the caret and the
+     last waveform bars. Working states use green, notices a warning triangle. */
+  --s-surface: var(--color-background);
+  --s-listening: var(--color-listening);
+  --s-listening-soft: color-mix(
+    in srgb,
+    var(--color-listening) 24%,
+    transparent
+  );
   --s-accent: var(--color-logo-primary);
-  --s-brand-green: var(--color-brand-green);
-  --s-brand-earth: var(--color-brand-earth);
-  --s-brand-vermilion: var(--color-brand-vermilion);
-  /* Light/dark pairs for the tokens that can't flip through a shared palette
-     variable on their own. Same shape as theme.css: each value is written once
-     here, and the active token below is re-pointed by the media query or by the
-     `data-theme` overrides. */
-  --light-s-accent-soft: color-mix(
+  --s-muted: var(--color-mid-gray);
+  --s-control: var(--color-control);
+  --s-border: color-mix(
     in srgb,
-    var(--color-background-ui) 16%,
-    transparent
+    var(--color-field-border) 45%,
+    var(--color-background)
   );
-  /* Dark uses the lighter brand accent for contrast on the charcoal surface. */
-  --dark-s-accent-soft: color-mix(
-    in srgb,
-    var(--color-logo-primary) 20%,
-    transparent
-  );
-  /* Neutrals. muted/faint are overlay-specific secondary/tertiary text grays
-     (no theme equivalent). */
-  --light-s-muted: #6e6e6e;
-  --dark-s-muted: #a3a09a;
-  --light-s-faint: #9a9a9a;
-  --dark-s-faint: #6f6c66;
-  /* Hairlines reuse the app's mid-gray at low opacity in light — same vocabulary
-     as the app's border-mid-gray/* utilities — and flip to the near-white text
-     token for contrast on dark. */
-  --light-s-border: color-mix(in srgb, var(--color-mid-gray) 22%, transparent);
-  --dark-s-border: color-mix(in srgb, var(--color-text) 12%, transparent);
-  --light-s-hair: color-mix(in srgb, var(--color-mid-gray) 12%, transparent);
-  --dark-s-hair: color-mix(in srgb, var(--color-text) 8%, transparent);
-
-  /* Active neutrals — default light, flipped by the media query below or forced
-     by `data-theme`. */
-  --s-accent-soft: var(--light-s-accent-soft);
-  --s-muted: var(--light-s-muted);
-  --s-faint: var(--light-s-faint);
-  --s-border: var(--light-s-border);
-  --s-hair: var(--light-s-hair);
 
   /* Card geometry — single source of truth for the visible overlay sizes. The
      native overlay window (overlay.rs) is sized from these: it must be at least
@@ -64,41 +36,6 @@
   --ov-base-h: 40px; /* control-row height (.sbase) */
   --ov-cap-max-h: 64px; /* max height of the scrolling live-text region */
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --s-accent-soft: var(--dark-s-accent-soft);
-    --s-muted: var(--dark-s-muted);
-    --s-faint: var(--dark-s-faint);
-    --s-border: var(--dark-s-border);
-    --s-hair: var(--dark-s-hair);
-  }
-}
-
-/*
- * Explicit theme override, matching the `data-theme` blocks in theme.css.
- * `--s-surface` and `--s-accent` honour the setting for free because they derive
- * from shared palette tokens, but the neutrals above are chosen here, so without
- * this block a forced theme on a differently-themed OS mixes the two — e.g. dark
- * surface with light-theme secondary text at ~2.8:1 contrast. macOS masks that
- * (setting the app appearance flips the webview's `prefers-color-scheme` to
- * match), so this is what Windows and Linux need.
- */
-:root[data-theme="light"] {
-  --s-accent-soft: var(--light-s-accent-soft);
-  --s-muted: var(--light-s-muted);
-  --s-faint: var(--light-s-faint);
-  --s-border: var(--light-s-border);
-  --s-hair: var(--light-s-hair);
-}
-
-:root[data-theme="dark"] {
-  --s-accent-soft: var(--dark-s-accent-soft);
-  --s-muted: var(--dark-s-muted);
-  --s-faint: var(--dark-s-faint);
-  --s-border: var(--dark-s-border);
-  --s-hair: var(--dark-s-hair);
-}
-
 /* ============================================================
    Unified overlay stage — one fixed, transparent container shared by the compact
    pill and the Live panel (both render the same `.scard` base). The card is
@@ -114,7 +51,7 @@
   display: flex;
   justify-content: center; /* horizontal centering, kept for both forms */
   align-items: flex-end; /* bottom placement: flush to the bottom edge */
-  font-family: var(--s-font);
+  font-family: var(--font-app);
 }
 .ov-stage.top {
   align-items: flex-start; /* top placement: flush to the top edge */
@@ -254,7 +191,6 @@
   padding-left: 14px;
   padding-right: 14px;
   font-size: 15px;
-  font-style: italic;
   line-height: 1.35;
   letter-spacing: -0.003em;
   color: color-mix(in srgb, var(--color-text) 90%, transparent);
@@ -281,7 +217,7 @@
   height: 1.02em;
   translate: 0 3px;
   margin-left: 1px;
-  background: var(--s-accent);
+  background: var(--s-listening);
   border-radius: 2px;
   animation: scaret-blink 1.05s steps(1) infinite;
 }
@@ -312,9 +248,8 @@
 }
 /* EN / BN route label; stays in this spot in every recording and working state */
 .slang {
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-size: 12px;
+  font-weight: 700;
   line-height: 1;
   color: var(--s-muted);
 }
@@ -328,13 +263,13 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--s-accent);
+  background: var(--s-listening);
   flex: none;
   animation: sdot-pulse 1.9s infinite;
 }
 @keyframes sdot-pulse {
   0% {
-    box-shadow: 0 0 0 0 var(--s-accent-soft);
+    box-shadow: 0 0 0 0 var(--s-listening-soft);
   }
   70% {
     box-shadow: 0 0 0 7px transparent;
@@ -342,7 +277,7 @@
 }
 .stimer {
   font-size: 12px;
-  color: var(--s-faint);
+  color: var(--s-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   opacity: 0;
@@ -357,7 +292,7 @@
   display: flex;
   align-items: center;
   gap: 3px;
-  padding-right: 8px;
+  padding-left: 8px; /* clear of the language label */
   height: 18px;
   flex: none;
 }
@@ -366,14 +301,14 @@
   min-height: 3px;
   max-height: 18px;
   border-radius: 2px;
-  background: var(--s-brand-earth);
+  background: var(--color-wave-middle);
   transition: height 80ms linear;
 }
 .swave i:nth-child(-n + 3) {
-  background: var(--s-brand-green);
+  background: var(--color-wave-start);
 }
 .swave i:nth-last-child(-n + 3) {
-  background: var(--s-brand-vermilion);
+  background: var(--color-wave-end);
 }
 .sx {
   width: 22px;
@@ -388,7 +323,7 @@
   align-items: center;
   justify-content: center;
   color: var(--s-muted);
-  background: var(--s-hair);
+  background: var(--s-control);
   cursor: pointer;
   transition:
     background-color 150ms ease,
@@ -401,7 +336,7 @@
   display: block;
 }
 .sx:hover {
-  background: var(--s-accent-soft);
+  background: var(--color-border);
   color: var(--color-text);
   transform: scale(1.05);
 }
@@ -414,7 +349,7 @@
   width: 13px;
   height: 13px;
   border-radius: 50%;
-  border: 2px solid var(--s-hair);
+  border: 2px solid var(--s-control);
   border-top-color: var(--s-accent);
   animation: sspin 0.7s linear infinite;
   flex: none;
@@ -425,8 +360,9 @@
   }
 }
 .swork-label {
-  font-size: 12px;
-  color: var(--s-muted);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text);
   white-space: nowrap;
   padding: 0 8px; /* breathing room from the spinner / cancel when content-sized */
   /* Safety net: ellipsize rather than clip if a label exceeds the max pill width. */
@@ -439,15 +375,6 @@
 .scard.compact.cnotice {
   width: var(--ov-notice-w);
 }
-.scard.cnotice.error {
-  --s-notice-tone: var(--s-brand-vermilion);
-}
-.scard.cnotice.warning {
-  --s-notice-tone: var(--s-brand-earth);
-}
-.scard.cnotice.info {
-  --s-notice-tone: var(--s-brand-green);
-}
 .snotice {
   height: var(--ov-base-h);
   padding: 0 14px;
@@ -457,14 +384,14 @@
   gap: 8px;
 }
 .snotice-icon {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--s-notice-tone, var(--s-accent));
+  width: 16px;
+  height: 16px;
+  color: var(--color-text);
   flex: none;
 }
 .snotice-text {
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--color-text);
   white-space: nowrap;
   min-width: 0;
