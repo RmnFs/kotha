@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Dropdown } from "../ui/Dropdown";
 import { SettingContainer } from "../ui/SettingContainer";
 import { useSettings } from "../../hooks/useSettings";
+import { useOsType } from "../../hooks/useOsType";
 import { RecordingRetentionPeriod } from "@/bindings";
 
 interface RecordingRetentionPeriodProps {
@@ -14,6 +15,7 @@ export const RecordingRetentionPeriodSelector: React.FC<RecordingRetentionPeriod
   React.memo(({ descriptionMode = "tooltip", grouped = false }) => {
     const { t } = useTranslation();
     const { getSetting, updateSetting, isUpdating } = useSettings();
+    const osType = useOsType();
 
     const selectedRetentionPeriod =
       getSetting("recording_retention_period") || "never";
@@ -28,24 +30,26 @@ export const RecordingRetentionPeriodSelector: React.FC<RecordingRetentionPeriod
 
     const retentionOptions = [
       { value: "never", label: t("settings.debug.recordingRetention.never") },
-      {
-        value: "preserve_limit",
-        label: t("settings.debug.recordingRetention.preserveLimit", {
-          count: Number(historyLimit),
-        }),
-      },
       { value: "days3", label: t("settings.debug.recordingRetention.days3") },
       { value: "weeks2", label: t("settings.debug.recordingRetention.weeks2") },
       {
         value: "months3",
         label: t("settings.debug.recordingRetention.months3"),
       },
+      {
+        value: "preserve_limit",
+        label: t("settings.debug.recordingRetention.preserveLimit", {
+          count: Number(historyLimit),
+        }),
+      },
     ];
 
     return (
       <SettingContainer
         title={t("settings.debug.recordingRetention.title")}
-        description={t("settings.debug.recordingRetention.description")}
+        description={t("settings.debug.recordingRetention.description", {
+          context: osType,
+        })}
         descriptionMode={descriptionMode}
         grouped={grouped}
       >

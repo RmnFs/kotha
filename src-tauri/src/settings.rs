@@ -324,10 +324,13 @@ pub enum BanglaSttMode {
 pub enum DoubleTapFn {
     #[default]
     Off,
-    Local,
-    Bangla,
-    /// Double tap for local, triple tap for Bangla.
+    /// Double tap for local, triple tap for Bangla. Older versions could save
+    /// one language only (`local`); its double tap keeps working.
+    #[serde(alias = "local")]
     LocalAndBangla,
+    /// Double tap for Bangla, triple tap for local. Replaces the older `bangla`.
+    #[serde(alias = "bangla")]
+    BanglaAndLocal,
 }
 
 impl DoubleTapFn {
@@ -335,10 +338,10 @@ impl DoubleTapFn {
     pub(crate) fn double_tap_binding(self) -> Option<&'static str> {
         match self {
             Self::Off => None,
-            Self::Local | Self::LocalAndBangla => {
-                Some(crate::transcription_mode::TRANSCRIBE_BINDING_ID)
+            Self::LocalAndBangla => Some(crate::transcription_mode::TRANSCRIBE_BINDING_ID),
+            Self::BanglaAndLocal => {
+                Some(crate::transcription_mode::TRANSCRIBE_BANGLA_ROMANIZED_BINDING_ID)
             }
-            Self::Bangla => Some(crate::transcription_mode::TRANSCRIBE_BANGLA_ROMANIZED_BINDING_ID),
         }
     }
 
@@ -346,10 +349,11 @@ impl DoubleTapFn {
     /// double tap waits briefly for a possible third tap.
     pub(crate) fn triple_tap_binding(self) -> Option<&'static str> {
         match self {
+            Self::Off => None,
             Self::LocalAndBangla => {
                 Some(crate::transcription_mode::TRANSCRIBE_BANGLA_ROMANIZED_BINDING_ID)
             }
-            Self::Off | Self::Local | Self::Bangla => None,
+            Self::BanglaAndLocal => Some(crate::transcription_mode::TRANSCRIBE_BINDING_ID),
         }
     }
 }
@@ -1392,16 +1396,22 @@ mod tests {
 
         let local = Some("transcribe");
         let bangla = Some("transcribe_bangla_romanized");
-        for (value, double, triple) in [
-            ("local", local, None),
-            ("bangla", bangla, None),
-            ("local_and_bangla", local, bangla),
+        for (value, saved_as, double, triple) in [
+            ("local_and_bangla", "local_and_bangla", local, bangla),
+            ("bangla_and_local", "bangla_and_local", bangla, local),
+            // One-language choices saved by older versions.
+            ("local", "local_and_bangla", local, bangla),
+            ("bangla", "bangla_and_local", bangla, local),
         ] {
             let settings: AppSettings =
                 serde_json::from_value(serde_json::json!({ "double_tap_fn": value }))
                     .expect("the selected route should deserialize");
             assert_eq!(settings.double_tap_fn.double_tap_binding(), double);
             assert_eq!(settings.double_tap_fn.triple_tap_binding(), triple);
+            assert_eq!(
+                serde_json::to_value(settings.double_tap_fn).unwrap(),
+                serde_json::json!(saved_as)
+            );
         }
     }
 

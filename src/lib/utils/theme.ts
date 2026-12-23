@@ -18,7 +18,7 @@ import { commands, type Theme } from "@/bindings";
 
 export const THEME_STORAGE_KEY = "kotha.theme";
 
-export const THEME_OPTIONS: Theme[] = ["system", "light", "dark"];
+export const THEME_OPTIONS: Theme[] = ["light", "dark", "system"];
 
 const isTheme = (value: unknown): value is Theme =>
   value === "system" || value === "light" || value === "dark";

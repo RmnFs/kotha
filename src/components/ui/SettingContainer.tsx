@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Tooltip } from "./Tooltip";
+import { SettingRowContext, useSettingsRows } from "./settingsRows";
 
 type TooltipPosition = "top" | "bottom";
 
 interface SettingContainerProps {
   title: string;
-  description: string;
-  children: React.ReactNode;
+  description?: string;
+  children?: React.ReactNode;
   descriptionMode?: "inline" | "tooltip";
   grouped?: boolean;
   layout?: "horizontal" | "stacked";
@@ -24,6 +25,8 @@ export const SettingContainer: React.FC<SettingContainerProps> = ({
   disabled = false,
   tooltipPosition = "top",
 }) => {
+  const rows = useSettingsRows();
+  const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
   const [isHovered, setIsHovered] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
   const tooltipRef = useRef<HTMLDivElement>(null);
@@ -50,6 +53,32 @@ export const SettingContainer: React.FC<SettingContainerProps> = ({
   const togglePinnedTooltip = () => {
     setIsPinned((pinned) => !pinned);
   };
+
+  if (rows) {
+    return (
+      <SettingRowContext.Provider value={{ label: title, menuSlot }}>
+        <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-border py-3">
+          <div
+            className={`min-w-0 flex-[1_1_13rem] ${disabled ? "opacity-50" : ""}`}
+          >
+            <p className="text-base font-semibold leading-5">{title}</p>
+            {description && (
+              <p className="text-sm leading-[1.35] text-mid-gray">
+                {description}
+              </p>
+            )}
+          </div>
+          <div className="relative flex min-w-0 max-w-full items-center">
+            {children}
+          </div>
+          <div
+            ref={setMenuSlot}
+            className="order-last basis-full empty:hidden"
+          />
+        </div>
+      </SettingRowContext.Provider>
+    );
+  }
 
   const infoButton = (position: TooltipPosition) => (
     <div ref={tooltipRef} className="relative">

@@ -20,11 +20,11 @@ const outcomeTranslationKeys: Record<BanglaDiagnosticOutcomeCategory, string> =
   };
 
 const outcomeClasses: Record<BanglaDiagnosticOutcomeCategory, string> = {
-  romanized: "bg-green-500/10 text-green-500",
-  raw_bangla: "bg-blue-500/10 text-blue-500",
-  romanization_fallback: "bg-yellow-500/10 text-yellow-500",
+  romanized: "bg-panel text-text",
+  raw_bangla: "bg-control text-text",
+  romanization_fallback: "bg-warning-panel text-warning-ink",
   cancelled: "bg-mid-gray/10 text-mid-gray",
-  failed: "bg-red-500/10 text-red-400",
+  failed: "bg-error/10 text-error",
 };
 
 interface SummaryRowProps {

@@ -2,7 +2,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { Dropdown, type DropdownOption } from "../ui/Dropdown";
 import { SettingContainer } from "../ui/SettingContainer";
-import { Input } from "../ui/Input";
+import { DraftInput } from "../ui/DraftInput";
 import { useSettings } from "../../hooks/useSettings";
 import { useOsType } from "../../hooks/useOsType";
 import type { PasteMethod } from "@/bindings";
@@ -22,13 +22,11 @@ export const PasteMethodSetting: React.FC<PasteMethodProps> = React.memo(
       "ctrl_v") as PasteMethod;
 
     const getPasteMethodOptions = (osType: string) => {
-      const mod = osType === "macos" ? "Cmd" : "Ctrl";
-
       const options: DropdownOption[] = [
         {
           value: "ctrl_v",
           label: t("settings.advanced.pasteMethod.options.clipboard", {
-            modifier: mod,
+            context: osType,
           }),
         },
       ];
@@ -91,6 +89,7 @@ export const PasteMethodSetting: React.FC<PasteMethodProps> = React.memo(
       >
         <div className="flex flex-col gap-2">
           <Dropdown
+            segmented
             options={pasteMethodOptions}
             selectedValue={selectedMethod}
             onSelect={(value) =>
@@ -99,12 +98,9 @@ export const PasteMethodSetting: React.FC<PasteMethodProps> = React.memo(
             disabled={isUpdating("paste_method")}
           />
           {selectedMethod === "external_script" && (
-            <Input
-              type="text"
+            <DraftInput
               value={externalScriptPath}
-              onChange={(e) =>
-                updateSetting("external_script_path", e.target.value)
-              }
+              onSave={(path) => updateSetting("external_script_path", path)}
               placeholder={t(
                 "settings.advanced.pasteMethod.externalScriptPlaceholder",
               )}

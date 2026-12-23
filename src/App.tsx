@@ -11,18 +11,28 @@ import { ModelStateEvent, RecordingErrorEvent } from "./lib/types/events";
 import "./App.css";
 import AccessibilityPermissions from "./components/AccessibilityPermissions";
 import SecureInputWarning from "./components/SecureInputWarning";
-import Footer from "./components/footer";
 import Onboarding, { AccessibilityOnboarding } from "./components/onboarding";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Sidebar, SidebarSection, SECTIONS_CONFIG } from "./components/Sidebar";
+import { ModelsSettings } from "./components/settings";
 import { WhatsNewGate } from "./components/whats-new";
 import { useSettings } from "./hooks/useSettings";
+import { useAutoSelectDownloadedModel } from "./hooks/useAutoSelectDownloadedModel";
 import { useSettingsStore } from "./stores/settingsStore";
 import { commands } from "@/bindings";
 
 type OnboardingStep = "accessibility" | "model" | "done";
 
-const renderSettingsContent = (section: SidebarSection) => {
+const renderSettingsContent = (
+  section: SidebarSection,
+  banglaRequests: number,
+) => {
+  if (section === "models") {
+    // A new key opens the section again when the page is already showing.
+    return (
+      <ModelsSettings key={banglaRequests} banglaOpen={banglaRequests > 0} />
+    );
+  }
   const ActiveComponent =
     SECTIONS_CONFIG[section]?.component || SECTIONS_CONFIG.general.component;
   return <ActiveComponent />;
@@ -38,6 +48,9 @@ function App() {
   const [isReturningUser, setIsReturningUser] = useState(false);
   const [currentSection, setCurrentSection] =
     useState<SidebarSection>("general");
+  // How often the menu bar has asked for the Bangla setup since the user last
+  // chose a page. Above zero, Models opens with বাংলা expanded.
+  const [banglaRequests, setBanglaRequests] = useState(0);
   const { settings, updateSetting } = useSettings();
   const refreshAudioDevices = useSettingsStore(
     (state) => state.refreshAudioDevices,
@@ -46,6 +59,7 @@ function App() {
     (state) => state.refreshOutputDevices,
   );
   const hasCompletedPostOnboardingInit = useRef(false);
+  useAutoSelectDownloadedModel(onboardingStep === "done");
 
   useEffect(() => {
     checkOnboardingStatus();
@@ -118,10 +132,14 @@ function App() {
     };
   }, [t]);
 
-  // The tray's "Bangla setup needs attention" item opens the Bangla page.
+  // The tray's "Bangla setup needs attention" item sends "bangla". That setup
+  // lives inside the Models page.
   useEffect(() => {
     const unlisten = listen<string>("open-settings-section", (event) => {
-      if (event.payload in SECTIONS_CONFIG) {
+      if (event.payload === "bangla") {
+        setCurrentSection("models");
+        setBanglaRequests((count) => count + 1);
+      } else if (event.payload in SECTIONS_CONFIG) {
         setCurrentSection(event.payload as SidebarSection);
       }
     });
@@ -318,11 +336,11 @@ function App() {
         unstyled: true,
         classNames: {
           toast:
-            "bg-background border border-mid-gray/20 rounded-lg shadow-lg px-4 py-3 flex items-center gap-3 text-sm",
+            "bg-background border border-mid-gray/20 rounded-xl shadow-lg px-4 py-3 flex items-center gap-3 text-sm",
           title: "font-medium",
           description: "text-mid-gray",
           actionButton:
-            "px-2 py-1 text-xs font-medium rounded-lg border bg-mid-gray/10 border-mid-gray/20 hover:bg-background-ui/30 hover:border-logo-primary cursor-pointer whitespace-nowrap",
+            "px-2 py-1 text-xs font-medium rounded-lg bg-control text-text hover:bg-logo-primary/25 cursor-pointer whitespace-nowrap",
         },
       }}
     />
@@ -353,21 +371,26 @@ function App() {
         <div className="flex-1 flex overflow-hidden">
           <Sidebar
             activeSection={currentSection}
-            onSectionChange={setCurrentSection}
+            onSectionChange={(section) => {
+              setCurrentSection(section);
+              setBanglaRequests(0);
+            }}
           />
           {/* Scrollable content area */}
           <div className="flex-1 flex flex-col overflow-hidden bg-background">
-            <div className="flex-1 overflow-y-auto">
-              <div className="flex flex-col items-center px-5 py-6 gap-5">
+            {/* Keyed, so every page opens at its top. */}
+            <div
+              key={currentSection}
+              className="flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+            >
+              <div className="flex flex-col items-center px-[clamp(1.25rem,4vw,2.5rem)] py-7 gap-5">
                 <AccessibilityPermissions />
                 <SecureInputWarning />
-                {renderSettingsContent(currentSection)}
+                {renderSettingsContent(currentSection, banglaRequests)}
               </div>
             </div>
           </div>
         </div>
-        {/* Fixed footer at bottom */}
-        <Footer />
       </div>
     );
   }

@@ -1,24 +1,13 @@
 import React from "react";
+import KothaMark from "./KothaMark";
 
-const KothaWordmark = ({
-  width,
-  height,
-  className,
-}: {
-  width?: number;
-  height?: number;
-  className?: string;
-}) => {
-  return (
-    <img
-      src="/brand/kotha-wordmark.png"
-      width={width}
-      height={height}
-      className={`kotha-wordmark ${className ?? ""}`}
-      alt="Kotha"
-      draggable={false}
-    />
-  );
-};
+/** The mark and the name, for the onboarding pages. */
+const KothaWordmark: React.FC = () => (
+  <div className="flex items-center gap-3">
+    <KothaMark size={48} className="text-mark" />
+    {/* eslint-disable-next-line i18next/no-literal-string */}
+    <span className="text-[34px] font-bold leading-10">Kotha</span>
+  </div>
+);
 
 export default KothaWordmark;

@@ -1,44 +1,67 @@
-/* Kotha Colors */
+/* Kotha colors and typeface, shared by the settings window and the recording
+   overlay. Red (`listening`, `wave-end`) means "Kotha is listening" and nothing
+   else: errors, warnings, focus and buttons have their own colors. */
+
+/* Bundled so it works offline. Licence: src/assets/fonts/OFL.txt */
+@font-face {
+  font-family: "Anek Bangla";
+  src: url("../assets/fonts/AnekBangla.ttf") format("truetype");
+  font-weight: 100 800;
+  font-stretch: 75% 125%;
+  font-style: normal;
+  font-display: block;
+}
 
 :root {
-  /* The supplied Kotha wordmark is the palette authority: forest green moves
-     through earthen brown into vermilion. Warm paper and ink neutrals keep the
-     settings UI calm while those colors carry identity and state. */
-  --light-color-text: #182019;
-  --light-color-background: #f4eee4;
-  --light-color-surface: #fffaf2;
-  --light-color-surface-raised: #fffdf9;
-  --light-color-border: #d8cdbd;
-  --light-color-mid-gray: #626a61;
-  --light-color-logo-primary: #b74732;
-  --light-color-logo-stroke: #315b3d;
-  --light-color-background-ui: #96392d;
-  --light-color-brand-green: #315b3d;
-  --light-color-brand-earth: #835f3f;
-  --light-color-brand-vermilion: #b74732;
+  --font-app:
+    "Anek Bangla", "Kohinoor Bangla", "Nirmala UI", "Noto Sans Bengali",
+    system-ui, sans-serif;
 
-  --dark-color-text: #f4efe7;
-  --dark-color-background: #171a17;
-  --dark-color-surface: #20251f;
-  --dark-color-surface-raised: #282e27;
-  --dark-color-border: #3c453b;
-  --dark-color-mid-gray: #aab1a7;
-  --dark-color-logo-primary: #df765e;
-  --dark-color-logo-stroke: #83a28a;
-  --dark-color-background-ui: #a84435;
-  --dark-color-brand-green: #83a28a;
-  --dark-color-brand-earth: #c49a6b;
-  --dark-color-brand-vermilion: #df765e;
+  --light-color-text: #0f2c22;
+  --light-color-background: #ffffff;
+  --light-color-surface: #ffffff;
+  --light-color-surface-raised: #ffffff;
+  --light-color-panel: #e6f2eb;
+  --light-color-control: #e4efe9;
+  --light-color-border: #d3e2da;
+  --light-color-field-border: #6b877b;
+  --light-color-mid-gray: #48655a;
+  --light-color-logo-primary: #0b6b4c;
+  --light-color-background-ui: #0b6b4c;
+  --light-color-sidebar: #0a4a38;
+  --light-color-mark: #0b6b4c;
+  --light-color-listening: #d42f3c;
+  --light-color-wave-start: #0b6b4c;
+  --light-color-wave-middle: #7db79c;
+  --light-color-wave-end: #d42f3c;
+  --light-color-warning: #8a5a00;
+  --light-color-error: #a3202b;
 
-  /* Semantic status colors. First used by SecureInputWarning; intended to
-     replace the ad-hoc yellow-500/red-500 usages (e.g. ui/Alert.tsx) over
-     time so status styling is themeable from one place. */
-  --light-color-warning: #d97706;
-  --light-color-error: #dc2626;
-  --dark-color-warning: #fbbf24;
-  --dark-color-error: #f87171;
+  --dark-color-text: #eaf4ee;
+  --dark-color-background: #10231c;
+  --dark-color-surface: #10231c;
+  --dark-color-surface-raised: #17362b;
+  --dark-color-panel: #17362b;
+  --dark-color-control: #1c382e;
+  --dark-color-border: #264439;
+  --dark-color-field-border: #6b877b;
+  --dark-color-mid-gray: #a6bdb2;
+  --dark-color-logo-primary: #3fa57d;
+  --dark-color-background-ui: #1f7a59;
+  --dark-color-sidebar: #07150f;
+  --dark-color-mark: #ffffff;
+  --dark-color-listening: #ff5a4f;
+  --dark-color-wave-start: #3fa57d;
+  --dark-color-wave-middle: #a5d3bd;
+  --dark-color-wave-end: #ff5a4f;
+  --dark-color-warning: #ffe9b8;
+  --dark-color-error: #ffa8a1;
 
-  --color-text-stroke: #f6f6f6;
+  /* The same in both themes. */
+  --color-brand: #0a4a38;
+  --color-danger: #a3202b;
+  --color-warning-panel: #ffe9b8;
+  --color-warning-ink: #3d2a00;
 
   /* Active palette — defaults to light, follows the OS via the media query
      below, or is forced by `data-theme` (see the overrides below). */
@@ -46,14 +69,19 @@
   --color-background: var(--light-color-background);
   --color-surface: var(--light-color-surface);
   --color-surface-raised: var(--light-color-surface-raised);
+  --color-panel: var(--light-color-panel);
+  --color-control: var(--light-color-control);
   --color-border: var(--light-color-border);
+  --color-field-border: var(--light-color-field-border);
   --color-mid-gray: var(--light-color-mid-gray);
   --color-logo-primary: var(--light-color-logo-primary);
-  --color-logo-stroke: var(--light-color-logo-stroke);
   --color-background-ui: var(--light-color-background-ui);
-  --color-brand-green: var(--light-color-brand-green);
-  --color-brand-earth: var(--light-color-brand-earth);
-  --color-brand-vermilion: var(--light-color-brand-vermilion);
+  --color-sidebar: var(--light-color-sidebar);
+  --color-mark: var(--light-color-mark);
+  --color-listening: var(--light-color-listening);
+  --color-wave-start: var(--light-color-wave-start);
+  --color-wave-middle: var(--light-color-wave-middle);
+  --color-wave-end: var(--light-color-wave-end);
   --color-warning: var(--light-color-warning);
   --color-error: var(--light-color-error);
 }
@@ -64,14 +92,19 @@
     --color-background: var(--dark-color-background);
     --color-surface: var(--dark-color-surface);
     --color-surface-raised: var(--dark-color-surface-raised);
+    --color-panel: var(--dark-color-panel);
+    --color-control: var(--dark-color-control);
     --color-border: var(--dark-color-border);
+    --color-field-border: var(--dark-color-field-border);
     --color-mid-gray: var(--dark-color-mid-gray);
     --color-logo-primary: var(--dark-color-logo-primary);
-    --color-logo-stroke: var(--dark-color-logo-stroke);
     --color-background-ui: var(--dark-color-background-ui);
-    --color-brand-green: var(--dark-color-brand-green);
-    --color-brand-earth: var(--dark-color-brand-earth);
-    --color-brand-vermilion: var(--dark-color-brand-vermilion);
+    --color-sidebar: var(--dark-color-sidebar);
+    --color-mark: var(--dark-color-mark);
+    --color-listening: var(--dark-color-listening);
+    --color-wave-start: var(--dark-color-wave-start);
+    --color-wave-middle: var(--dark-color-wave-middle);
+    --color-wave-end: var(--dark-color-wave-end);
     --color-warning: var(--dark-color-warning);
     --color-error: var(--dark-color-error);
   }
@@ -92,14 +125,19 @@
   --color-background: var(--light-color-background);
   --color-surface: var(--light-color-surface);
   --color-surface-raised: var(--light-color-surface-raised);
+  --color-panel: var(--light-color-panel);
+  --color-control: var(--light-color-control);
   --color-border: var(--light-color-border);
+  --color-field-border: var(--light-color-field-border);
   --color-mid-gray: var(--light-color-mid-gray);
   --color-logo-primary: var(--light-color-logo-primary);
-  --color-logo-stroke: var(--light-color-logo-stroke);
   --color-background-ui: var(--light-color-background-ui);
-  --color-brand-green: var(--light-color-brand-green);
-  --color-brand-earth: var(--light-color-brand-earth);
-  --color-brand-vermilion: var(--light-color-brand-vermilion);
+  --color-sidebar: var(--light-color-sidebar);
+  --color-mark: var(--light-color-mark);
+  --color-listening: var(--light-color-listening);
+  --color-wave-start: var(--light-color-wave-start);
+  --color-wave-middle: var(--light-color-wave-middle);
+  --color-wave-end: var(--light-color-wave-end);
   --color-warning: var(--light-color-warning);
   --color-error: var(--light-color-error);
   color-scheme: light;
@@ -110,14 +148,19 @@
   --color-background: var(--dark-color-background);
   --color-surface: var(--dark-color-surface);
   --color-surface-raised: var(--dark-color-surface-raised);
+  --color-panel: var(--dark-color-panel);
+  --color-control: var(--dark-color-control);
   --color-border: var(--dark-color-border);
+  --color-field-border: var(--dark-color-field-border);
   --color-mid-gray: var(--dark-color-mid-gray);
   --color-logo-primary: var(--dark-color-logo-primary);
-  --color-logo-stroke: var(--dark-color-logo-stroke);
   --color-background-ui: var(--dark-color-background-ui);
-  --color-brand-green: var(--dark-color-brand-green);
-  --color-brand-earth: var(--dark-color-brand-earth);
-  --color-brand-vermilion: var(--dark-color-brand-vermilion);
+  --color-sidebar: var(--dark-color-sidebar);
+  --color-mark: var(--dark-color-mark);
+  --color-listening: var(--dark-color-listening);
+  --color-wave-start: var(--dark-color-wave-start);
+  --color-wave-middle: var(--dark-color-wave-middle);
+  --color-wave-end: var(--dark-color-wave-end);
   --color-warning: var(--dark-color-warning);
   --color-error: var(--dark-color-error);
   color-scheme: dark;

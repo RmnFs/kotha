@@ -119,7 +119,7 @@ const ModelCard: React.FC<ModelCardProps> = ({
       return "border border-logo-primary bg-logo-primary/10";
     }
     if (isFeatured) {
-      return "border border-brand-earth/60 bg-brand-earth/5";
+      return "border border-logo-primary/60 bg-panel";
     }
     return "border border-border";
   };

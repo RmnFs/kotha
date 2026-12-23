@@ -133,6 +133,7 @@ export const AccelerationSelector: FC<AccelerationSelectorProps> = ({
         layout="horizontal"
       >
         <Dropdown
+          segmented={transcribeOptions.length <= 2}
           options={transcribeOptions}
           selectedValue={displayedTranscribe}
           onSelect={handleTranscribeChange}
@@ -151,6 +152,7 @@ export const AccelerationSelector: FC<AccelerationSelectorProps> = ({
           layout="horizontal"
         >
           <Dropdown
+            segmented
             options={ortOptions}
             selectedValue={currentOrt}
             onSelect={(value) =>

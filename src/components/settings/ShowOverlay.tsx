@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Dropdown } from "../ui/Dropdown";
 import { SettingContainer } from "../ui/SettingContainer";
 import { useSettings } from "../../hooks/useSettings";
+import { useOsType } from "../../hooks/useOsType";
 import type { OverlayPosition, OverlayStyle } from "@/bindings";
 
 interface ShowOverlayProps {
@@ -14,6 +15,7 @@ export const ShowOverlay: React.FC<ShowOverlayProps> = React.memo(
   ({ descriptionMode = "tooltip", grouped = false }) => {
     const { t } = useTranslation();
     const { getSetting, updateSetting, isUpdating } = useSettings();
+    const osType = useOsType();
 
     const styleOptions = [
       {
@@ -32,12 +34,12 @@ export const ShowOverlay: React.FC<ShowOverlayProps> = React.memo(
 
     const positionOptions = [
       {
-        value: "bottom",
-        label: t("settings.advanced.overlay.position.options.bottom"),
-      },
-      {
         value: "top",
         label: t("settings.advanced.overlay.position.options.top"),
+      },
+      {
+        value: "bottom",
+        label: t("settings.advanced.overlay.position.options.bottom"),
       },
     ];
 
@@ -52,11 +54,14 @@ export const ShowOverlay: React.FC<ShowOverlayProps> = React.memo(
       <>
         <SettingContainer
           title={t("settings.advanced.overlay.style.title")}
-          description={t("settings.advanced.overlay.style.description")}
+          description={t("settings.advanced.overlay.style.description", {
+            context: osType,
+          })}
           descriptionMode={descriptionMode}
           grouped={grouped}
         >
           <Dropdown
+            segmented
             options={styleOptions}
             selectedValue={selectedStyle}
             onSelect={(value) =>
@@ -74,6 +79,7 @@ export const ShowOverlay: React.FC<ShowOverlayProps> = React.memo(
             grouped={grouped}
           >
             <Dropdown
+              segmented
               options={positionOptions}
               selectedValue={selectedPosition}
               onSelect={(value) =>

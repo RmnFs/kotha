@@ -2,6 +2,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { ToggleSwitch } from "../ui/ToggleSwitch";
 import { useSettings } from "../../hooks/useSettings";
+import { useOsType } from "../../hooks/useOsType";
 
 interface AutostartToggleProps {
   descriptionMode?: "inline" | "tooltip";
@@ -11,6 +12,7 @@ interface AutostartToggleProps {
 export const AutostartToggle: React.FC<AutostartToggleProps> = React.memo(
   ({ descriptionMode = "tooltip", grouped = false }) => {
     const { t } = useTranslation();
+    const osType = useOsType();
     const { getSetting, updateSetting, isUpdating } = useSettings();
 
     const autostartEnabled = getSetting("autostart_enabled") ?? false;
@@ -21,7 +23,9 @@ export const AutostartToggle: React.FC<AutostartToggleProps> = React.memo(
         onChange={(enabled) => updateSetting("autostart_enabled", enabled)}
         isUpdating={isUpdating("autostart_enabled")}
         label={t("settings.advanced.autostart.label")}
-        description={t("settings.advanced.autostart.description")}
+        description={t("settings.advanced.autostart.description", {
+          context: osType,
+        })}
         descriptionMode={descriptionMode}
         grouped={grouped}
       />

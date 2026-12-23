@@ -202,6 +202,39 @@ export const formatKeyCombination = (
   return combination.split("+").map(formatKeyPart).join(" + ");
 };
 
+const MAC_KEY_SYMBOLS: Record<string, string> = {
+  option: "⌥",
+  alt: "⌥",
+  command: "⌘",
+  cmd: "⌘",
+  super: "⌘",
+  ctrl: "⌃",
+  control: "⌃",
+  shift: "⇧",
+  escape: "Esc",
+  enter: "Return",
+};
+
+/**
+ * Split a hotkey string into one label per key, using the symbols Mac users
+ * know: "option_left+shift+space" becomes ["Left ⌥", "⇧", "Space"].
+ */
+export const getKeycaps = (combination: string, osType: OSType): string[] =>
+  combination
+    .split("+")
+    .filter((part) => part.trim())
+    .map((part) => {
+      const [, name, side] = part.trim().match(/^(.*?)(_left|_right)?$/) ?? [];
+      const symbol = osType === "macos" ? MAC_KEY_SYMBOLS[name] : undefined;
+      if (!symbol) return formatKeyPart(part);
+      if (!side) return symbol;
+      return `${side === "_left" ? "Left" : "Right"} ${symbol}`;
+    });
+
+/** The same labels as one text: "⌥ Space" on a Mac, "Ctrl+Space" elsewhere. */
+export const formatKeycaps = (combination: string, osType: OSType): string =>
+  getKeycaps(combination, osType).join(osType === "macos" ? " " : "+");
+
 /**
  * Normalize modifier keys to handle left/right variants
  */

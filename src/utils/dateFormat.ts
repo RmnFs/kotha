@@ -125,3 +125,39 @@ export const formatRelativeTime = (
     return formatDateTime(timestamp, locale); // Fallback to absolute time
   }
 };
+
+/**
+ * Format a timestamp as a clock time plus how to say its day: today and
+ * yesterday by name, older days by date, with the year only when it differs.
+ * @param timestamp - Unix timestamp in seconds
+ */
+export const formatRecentDate = (
+  timestamp: number,
+  locale: string,
+  now = new Date(),
+): { day: "today" | "yesterday" | null; time: string; full: string } => {
+  const date = new Date(timestamp * 1000);
+  if (isNaN(date.getTime())) {
+    return { day: null, time: "", full: String(timestamp) };
+  }
+  const time = new Intl.DateTimeFormat(locale, {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+  const full = new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const day =
+    date.toDateString() === now.toDateString()
+      ? "today"
+      : date.toDateString() === yesterday.toDateString()
+        ? "yesterday"
+        : null;
+  return { day, time, full };
+};

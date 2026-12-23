@@ -8,6 +8,7 @@ import React, {
   useState,
 } from "react";
 import { Play, Pause } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 interface AudioPlayerProps {
   /** Audio source URL. If not provided, onLoadRequest must be provided. */
@@ -16,6 +17,18 @@ interface AudioPlayerProps {
   onLoadRequest?: () => Promise<string | null>;
   className?: string;
   autoPlay?: boolean;
+  /**
+   * Lays out the button and the seek bar yourself. `seekBar` is null until the
+   * recording has been started, so a long list stays calm.
+   */
+  children?: (parts: AudioPlayerParts) => React.ReactNode;
+}
+
+export interface AudioPlayerParts {
+  isPlaying: boolean;
+  isLoading: boolean;
+  toggle: () => void;
+  seekBar: React.ReactNode | null;
 }
 
 interface AudioPlayerGroupContextValue {
@@ -55,7 +68,9 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   onLoadRequest,
   className = "",
   autoPlay = false,
+  children,
 }) => {
+  const { t } = useTranslation();
   const group = useContext(AudioPlayerGroupContext);
   const [isPlaying, setIsPlaying] = useState(false);
   const [duration, setDuration] = useState(0);
@@ -276,15 +291,58 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
 
   const progressPercent = getProgressPercent();
 
+  const seekBar = (
+    <div className="flex-1 flex items-center gap-2">
+      <span className="text-xs text-text/60 min-w-[30px] tabular-nums">
+        {formatTime(currentTime)}
+      </span>
+
+      <input
+        type="range"
+        aria-label={t("common.audio.position")}
+        min="0"
+        max={duration || 0}
+        step="0.01"
+        value={currentTime}
+        onChange={handleSeek}
+        onMouseDown={handleSliderMouseDown}
+        onTouchStart={handleSliderTouchStart}
+        className={`flex-1 h-1 rounded-lg appearance-none cursor-pointer focus:outline-none focus:ring-1 focus:ring-logo-primary ${progressPercent >= 99.5 ? "[&::-webkit-slider-thumb]:translate-x-0.5 [&::-moz-range-thumb]:translate-x-0.5" : ""}`}
+        style={{
+          background: `linear-gradient(to right, var(--color-background-ui) 0%, var(--color-background-ui) ${progressPercent}%, var(--color-field-border) ${progressPercent}%, var(--color-field-border) 100%)`,
+        }}
+      />
+
+      <span className="text-xs text-text/60 min-w-[30px] tabular-nums">
+        {formatTime(duration)}
+      </span>
+    </div>
+  );
+
+  if (children) {
+    return (
+      <>
+        <audio ref={audioRef} src={src ?? undefined} preload="metadata" />
+        {children({
+          isPlaying,
+          isLoading,
+          toggle: () => void togglePlay(),
+          seekBar: isPlaying || isDragging ? seekBar : null,
+        })}
+      </>
+    );
+  }
+
   return (
     <div className={`flex items-center gap-3 ${className}`}>
       <audio ref={audioRef} src={src ?? undefined} preload="metadata" />
 
       <button
+        type="button"
         onClick={togglePlay}
         disabled={isLoading}
         className="transition-colors cursor-pointer text-text hover:text-logo-primary disabled:opacity-50"
-        aria-label={isPlaying ? "Pause" : "Play"}
+        aria-label={t(isPlaying ? "common.audio.pause" : "common.audio.play")}
       >
         {isPlaying ? (
           <Pause width={20} height={20} fill="currentColor" />
@@ -293,30 +351,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
         )}
       </button>
 
-      <div className="flex-1 flex items-center gap-2">
-        <span className="text-xs text-text/60 min-w-[30px] tabular-nums">
-          {formatTime(currentTime)}
-        </span>
-
-        <input
-          type="range"
-          min="0"
-          max={duration || 0}
-          step="0.01"
-          value={currentTime}
-          onChange={handleSeek}
-          onMouseDown={handleSliderMouseDown}
-          onTouchStart={handleSliderTouchStart}
-          className={`flex-1 h-1 rounded-lg appearance-none cursor-pointer focus:outline-none focus:ring-1 focus:ring-logo-primary ${progressPercent >= 99.5 ? "[&::-webkit-slider-thumb]:translate-x-0.5 [&::-moz-range-thumb]:translate-x-0.5" : ""}`}
-          style={{
-            background: `linear-gradient(to right, #FAA2CA 0%, #FAA2CA ${progressPercent}%, rgba(128, 128, 128, 0.2) ${progressPercent}%, rgba(128, 128, 128, 0.2) 100%)`,
-          }}
-        />
-
-        <span className="text-xs text-text/60 min-w-[30px] tabular-nums">
-          {formatTime(duration)}
-        </span>
-      </div>
+      {seekBar}
     </div>
   );
 };

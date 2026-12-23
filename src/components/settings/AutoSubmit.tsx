@@ -2,79 +2,58 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { Dropdown } from "../ui/Dropdown";
 import { SettingContainer } from "../ui/SettingContainer";
+import { ToggleSwitch } from "../ui/ToggleSwitch";
 import { useSettings } from "../../hooks/useSettings";
 import { useOsType } from "../../hooks/useOsType";
 import type { AutoSubmitKey } from "@/bindings";
 
-interface AutoSubmitProps {
-  descriptionMode?: "inline" | "tooltip";
-  grouped?: boolean;
-}
+const KEYS: AutoSubmitKey[] = ["enter", "cmd_enter", "ctrl_enter"];
 
-type AutoSubmitOptionValue = AutoSubmitKey | "off";
+/** Turns on pressing a key after the text is typed, to send a chat message. */
+export const AutoSubmit: React.FC = () => {
+  const { t } = useTranslation();
+  const osType = useOsType();
+  const { getSetting, updateSetting, isUpdating } = useSettings();
+  const key = getSetting("auto_submit_key") ?? "enter";
 
-export const AutoSubmit: React.FC<AutoSubmitProps> = React.memo(
-  ({ descriptionMode = "tooltip", grouped = false }) => {
-    const { t } = useTranslation();
-    const osType = useOsType();
-    const { getSetting, updateSetting, isUpdating } = useSettings();
+  return (
+    <ToggleSwitch
+      checked={getSetting("auto_submit") ?? false}
+      onChange={(enabled) => updateSetting("auto_submit", enabled)}
+      isUpdating={isUpdating("auto_submit")}
+      label={t("settings.advanced.autoSubmit.title")}
+      description={t("settings.advanced.autoSubmit.description", {
+        key: t(`settings.advanced.autoSubmit.keys.${key}`, { context: osType }),
+      })}
+    />
+  );
+};
 
-    const enabled = getSetting("auto_submit") ?? false;
-    const selectedKey = (getSetting("auto_submit_key") ||
-      "enter") as AutoSubmitKey;
-    const selectedValue: AutoSubmitOptionValue = enabled ? selectedKey : "off";
-    const submitWithMetaLabel =
-      osType === "macos"
-        ? t("settings.advanced.autoSubmit.options.cmdEnter")
-        : t("settings.advanced.autoSubmit.options.superEnter");
+/** Which key `AutoSubmit` presses. */
+export const AutoSubmitKeySelector: React.FC = () => {
+  const { t } = useTranslation();
+  const osType = useOsType();
+  const { getSetting, updateSetting, isUpdating } = useSettings();
 
-    const autoSubmitOptions = [
-      {
-        value: "off",
-        label: t("settings.advanced.autoSubmit.options.off"),
-      },
-      {
-        value: "enter",
-        label: t("settings.advanced.autoSubmit.options.enter"),
-      },
-      {
-        value: "ctrl_enter",
-        label: t("settings.advanced.autoSubmit.options.ctrlEnter"),
-      },
-      {
-        value: "cmd_enter",
-        label: submitWithMetaLabel,
-      },
-    ];
-
-    const handleAutoSubmitSelect = async (value: string) => {
-      const selected = value as AutoSubmitOptionValue;
-
-      if (selected === "off") {
-        await updateSetting("auto_submit", false);
-        return;
-      }
-
-      await updateSetting("auto_submit_key", selected as AutoSubmitKey);
-      if (!enabled) {
-        await updateSetting("auto_submit", true);
-      }
-    };
-
-    return (
-      <SettingContainer
-        title={t("settings.advanced.autoSubmit.title")}
-        description={t("settings.advanced.autoSubmit.description")}
-        descriptionMode={descriptionMode}
-        grouped={grouped}
-      >
-        <Dropdown
-          options={autoSubmitOptions}
-          selectedValue={selectedValue}
-          onSelect={handleAutoSubmitSelect}
-          disabled={isUpdating("auto_submit") || isUpdating("auto_submit_key")}
-        />
-      </SettingContainer>
-    );
-  },
-);
+  return (
+    <SettingContainer
+      title={t("settings.advanced.autoSubmit.key.title")}
+      description={t("settings.advanced.autoSubmit.key.description")}
+    >
+      <Dropdown
+        segmented
+        options={KEYS.map((value) => ({
+          value,
+          label: t(`settings.advanced.autoSubmit.keys.${value}`, {
+            context: osType,
+          }),
+        }))}
+        selectedValue={getSetting("auto_submit_key") ?? "enter"}
+        onSelect={(value) =>
+          updateSetting("auto_submit_key", value as AutoSubmitKey)
+        }
+        disabled={isUpdating("auto_submit_key")}
+      />
+    </SettingContainer>
+  );
+};

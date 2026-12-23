@@ -2,90 +2,118 @@ import React, { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { commands } from "@/bindings";
+import { useOsType } from "@/hooks/useOsType";
+import { useSettings } from "@/hooks/useSettings";
 import { SettingsGroup } from "../../ui/SettingsGroup";
+import { SettingsPage } from "../../ui/SettingsPage";
 import { SettingContainer } from "../../ui/SettingContainer";
 import { Button } from "../../ui/Button";
-import { AppDataDirectory } from "../AppDataDirectory";
+import { FolderRow } from "../FolderRow";
 import { ShowWhatsNewOnUpdate } from "../ShowWhatsNewOnUpdate";
-import { ThemeSelector } from "../ThemeSelector";
-import { LogDirectory } from "../debug";
+
+interface InfoRowProps {
+  title: string;
+  description: string;
+  value?: string;
+  url?: string;
+}
+
+const InfoRow: React.FC<InfoRowProps> = ({
+  title,
+  description,
+  value,
+  url,
+}) => {
+  const { t } = useTranslation();
+  return (
+    <SettingContainer title={title} description={description}>
+      {value && <span className="text-base font-semibold">{value}</span>}
+      {url && (
+        <Button
+          variant="secondary"
+          size="row"
+          className="min-w-22"
+          aria-label={`${t("common.view")}: ${title}`}
+          onClick={() => void openUrl(url)}
+        >
+          {t("common.view")}
+        </Button>
+      )}
+    </SettingContainer>
+  );
+};
 
 export const AboutSettings: React.FC = () => {
   const { t } = useTranslation();
+  const osType = useOsType();
+  const { getSetting } = useSettings();
+  const romanize = getSetting("bangla_romanization_enabled") ?? true;
   const [version, setVersion] = useState("");
 
   useEffect(() => {
-    const fetchVersion = async () => {
-      try {
-        const appVersion = await getVersion();
-        setVersion(appVersion);
-      } catch (error) {
-        console.error("Failed to get app version:", error);
-        setVersion("0.1.2");
-      }
-    };
-
-    fetchVersion();
+    getVersion()
+      .then(setVersion)
+      .catch((error) => console.error("Failed to get app version:", error));
   }, []);
 
   return (
-    <div className="max-w-3xl w-full mx-auto space-y-6">
-      <SettingsGroup title={t("settings.about.title")}>
-        <ThemeSelector descriptionMode="tooltip" grouped={true} />
-        <SettingContainer
+    <SettingsPage title={t("sidebar.about")}>
+      <SettingsGroup title={t("settings.about.groups.kotha")}>
+        <InfoRow
           title={t("settings.about.version.title")}
           description={t("settings.about.version.description")}
-          grouped={true}
-        >
-          {/* eslint-disable-next-line i18next/no-literal-string */}
-          <span className="text-sm font-mono">v{version}</span>
-        </SettingContainer>
-
-        <ShowWhatsNewOnUpdate descriptionMode="tooltip" grouped={true} />
-
-        <SettingContainer
+          value={version}
+        />
+        <ShowWhatsNewOnUpdate />
+        <InfoRow
           title={t("settings.about.sourceCode.title")}
           description={t("settings.about.sourceCode.description")}
-          grouped={true}
-        >
-          <Button
-            variant="secondary"
-            size="md"
-            onClick={() => openUrl("https://github.com/RmnFs/kotha")}
-          >
-            {t("settings.about.sourceCode.button")}
-          </Button>
-        </SettingContainer>
-
-        <AppDataDirectory descriptionMode="tooltip" grouped={true} />
-        <LogDirectory grouped={true} />
+          url="https://github.com/RmnFs/kotha"
+        />
       </SettingsGroup>
 
-      <SettingsGroup title={t("settings.about.acknowledgments.title")}>
-        <SettingContainer
+      <SettingsGroup title={t("settings.about.groups.privacy")}>
+        <InfoRow
+          title={t("settings.general.languages.english")}
+          description={t("settings.about.privacy.english", { context: osType })}
+          value={t("settings.about.privacy.offline")}
+        />
+        <InfoRow
+          title={t("settings.general.languages.bangla")}
+          description={t(
+            `settings.about.privacy.${romanize ? "bangla" : "banglaScript"}`,
+          )}
+          value={t("settings.about.privacy.online")}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title={t("settings.about.groups.files")}>
+        <FolderRow
+          title={t("settings.about.appDataDirectory.title")}
+          description={t("settings.about.appDataDirectory.description")}
+          open={commands.openAppDataDir}
+        />
+        <FolderRow
+          title={t("settings.about.logDirectory.title")}
+          description={t("settings.about.logDirectory.description")}
+          open={commands.openLogDir}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title={t("settings.about.groups.credits")}>
+        <InfoRow
           title={t("settings.about.acknowledgments.handy.title")}
           description={t("settings.about.acknowledgments.handy.description")}
-          grouped={true}
-        >
-          <Button
-            variant="secondary"
-            size="md"
-            onClick={() => openUrl("https://github.com/cjpais/Handy")}
-          >
-            {t("settings.about.acknowledgments.handy.button")}
-          </Button>
-        </SettingContainer>
-        <SettingContainer
+          url="https://github.com/cjpais/Handy"
+        />
+        <InfoRow
           title={t("settings.about.acknowledgments.ggml.title")}
-          description={t("settings.about.acknowledgments.ggml.description")}
-          grouped={true}
-          layout="stacked"
-        >
-          <div className="text-sm text-mid-gray">
-            {t("settings.about.acknowledgments.ggml.details")}
-          </div>
-        </SettingContainer>
+          description={t("settings.about.acknowledgments.ggml.description", {
+            context: osType,
+          })}
+        />
       </SettingsGroup>
-    </div>
+    </SettingsPage>
   );
 };

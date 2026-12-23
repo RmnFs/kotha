@@ -1139,11 +1139,16 @@ export type CustomSounds = { start: boolean; stop: boolean }
  * Routes started by tapping Fn two or three times (macOS only). Off by default because
  * other dictation apps and macOS itself may already use the Fn key.
  */
-export type DoubleTapFn = "off" | "local" | "bangla" | 
+export type DoubleTapFn = "off" | 
 /**
- * Double tap for local, triple tap for Bangla.
+ * Double tap for local, triple tap for Bangla. Older versions could save
+ * one language only (`local`); its double tap keeps working.
  */
-"local_and_bangla"
+"local_and_bangla" | 
+/**
+ * Double tap for Bangla, triple tap for local. Replaces the older `bangla`.
+ */
+"bangla_and_local"
 export type EngineType = 
 /**
  * Any GGML/GGUF model loaded through transcribe-cpp (Whisper, Parakeet,

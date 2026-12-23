@@ -72,12 +72,12 @@ const AccessibilityPermissions: React.FC = () => {
     request: {
       text: t("accessibility.openSettings"),
       className:
-        "px-2 py-1 text-sm font-semibold bg-mid-gray/10 border  border-mid-gray/80 hover:bg-logo-primary/10 rounded cursor-pointer hover:border-logo-primary",
+        "shrink-0 px-4 py-1 text-sm font-semibold bg-warning-ink text-white hover:bg-warning-ink/85 rounded-lg cursor-pointer",
     },
     verify: {
       text: t("accessibility.openSettings"),
       className:
-        "bg-gray-100 hover:bg-gray-200 text-gray-800 font-medium py-1 px-3 rounded-md text-sm flex items-center justify-center cursor-pointer",
+        "shrink-0 px-4 py-1 text-sm font-semibold bg-warning-ink text-white hover:bg-warning-ink/85 rounded-lg cursor-pointer",
     },
     granted: null,
   };
@@ -85,10 +85,10 @@ const AccessibilityPermissions: React.FC = () => {
   const config = buttonConfig[permissionState] as ButtonConfig;
 
   return (
-    <div className="p-4 w-full rounded-lg border border-mid-gray">
+    <div className="w-full rounded-xl bg-warning-panel px-4 py-3 text-warning-ink">
       <div className="flex justify-between items-center gap-2">
         <div className="">
-          <p className="text-sm font-medium">
+          <p className="text-base font-semibold">
             {t("accessibility.permissionsDescription")}
           </p>
         </div>

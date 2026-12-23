@@ -1,6 +1,5 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { TriangleAlert } from "lucide-react";
 import {
   useFnKeyAction,
   useOpenKeyboardSettings,
@@ -22,20 +21,17 @@ export const FnKeyWarning: React.FC = () => {
   return (
     <div
       role="status"
-      className="flex items-center gap-3 bg-warning/10 px-4 py-3"
+      className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl bg-warning-panel px-4 py-3 text-warning-ink"
     >
-      <TriangleAlert className="h-5 w-5 shrink-0 text-warning" />
-      <div className="min-w-0 flex-1 text-sm">
-        <p className="font-medium">
+      <div className="min-w-60 flex-1 text-sm">
+        <p className="text-base font-semibold">
           {t(`settings.general.doubleTapFn.conflict.${action}`)}
         </p>
-        <p className="text-mid-gray">
-          {t("settings.general.doubleTapFn.conflict.fix")}
-        </p>
+        <p>{t("settings.general.doubleTapFn.conflict.fix")}</p>
       </div>
       <Button
         variant="warning"
-        size="sm"
+        size="lg"
         className="shrink-0"
         onClick={() => void openSettings()}
       >

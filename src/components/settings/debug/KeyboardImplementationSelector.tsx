@@ -3,12 +3,13 @@ import { useTranslation } from "react-i18next";
 import { SettingContainer } from "../../ui/SettingContainer";
 import { Dropdown, type DropdownOption } from "../../ui/Dropdown";
 import { useSettings } from "../../../hooks/useSettings";
+import { useOsType } from "../../../hooks/useOsType";
 import { commands } from "@/bindings";
 import { toast } from "sonner";
 
 const KEYBOARD_IMPLEMENTATION_OPTIONS: DropdownOption[] = [
-  { value: "tauri", label: "Tauri Global Shortcut" },
-  { value: "handy_keys", label: "Enhanced" },
+  { value: "handy_keys", label: "Handy Keys" },
+  { value: "tauri", label: "Tauri" },
 ];
 
 interface KeyboardImplementationSelectorProps {
@@ -21,6 +22,7 @@ export const KeyboardImplementationSelector: React.FC<
 > = ({ descriptionMode = "tooltip", grouped = false }) => {
   const { t } = useTranslation();
   const { getSetting, isUpdating, refreshSettings } = useSettings();
+  const osType = useOsType();
   const currentImplementation =
     getSetting("keyboard_implementation") ?? "tauri";
 
@@ -54,12 +56,15 @@ export const KeyboardImplementationSelector: React.FC<
   return (
     <SettingContainer
       title={t("settings.debug.keyboardImplementation.title")}
-      description={t("settings.debug.keyboardImplementation.description")}
+      description={t("settings.debug.keyboardImplementation.description", {
+        context: osType,
+      })}
       descriptionMode={descriptionMode}
       grouped={grouped}
       layout="horizontal"
     >
       <Dropdown
+        segmented
         options={KEYBOARD_IMPLEMENTATION_OPTIONS}
         selectedValue={currentImplementation}
         onSelect={handleSelect}

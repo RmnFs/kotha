@@ -9,7 +9,7 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
     | "danger"
     | "danger-ghost"
     | "ghost";
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "row";
 }
 
 export const Button: React.FC<ButtonProps> = ({
@@ -20,32 +20,33 @@ export const Button: React.FC<ButtonProps> = ({
   ...props
 }) => {
   const baseClasses =
-    "font-semibold rounded-xl border focus:outline-none transition-[background-color,border-color,color] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer";
+    "font-semibold border focus:outline-none transition-[background-color,border-color,color,filter] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer";
 
   const variantClasses = {
     primary:
-      "text-white bg-background-ui border-background-ui hover:bg-logo-primary hover:border-logo-primary focus:ring-2 focus:ring-logo-primary/25",
+      "text-white bg-background-ui border-background-ui hover:brightness-110 focus-visible:ring-2 focus-visible:ring-logo-primary/40",
     "primary-soft":
-      "text-text bg-logo-primary/20 border-transparent hover:bg-logo-primary/30 focus:ring-1 focus:ring-logo-primary",
+      "text-text bg-control border-transparent hover:bg-logo-primary/25 focus-visible:ring-2 focus-visible:ring-logo-primary",
     secondary:
-      "bg-surface-raised border-border hover:bg-brand-green/10 hover:border-brand-green focus:ring-2 focus:ring-brand-green/20",
-    // Secondary's neutral resting look, but hover/focus use the semantic
-    // --color-warning token (theme.css) instead of the pink accent — for
-    // buttons sitting on warning surfaces like SecureInputWarning
+      "text-text bg-control border-transparent hover:bg-logo-primary/25 focus-visible:ring-2 focus-visible:ring-logo-primary",
+    // For buttons on the pale yellow warning panel, which looks the same in
+    // both themes (SecureInputWarning, FnKeyWarning).
     warning:
-      "text-text bg-mid-gray/10 border-mid-gray/20 hover:bg-warning/15 hover:border-warning focus:ring-1 focus:ring-warning",
+      "text-white bg-warning-ink border-warning-ink hover:bg-warning-ink/85 focus-visible:ring-2 focus-visible:ring-warning-ink/50",
     danger:
-      "text-white bg-red-600 border-mid-gray/20 hover:bg-red-700 hover:border-red-700 focus:ring-1 focus:ring-red-500",
+      "text-white bg-danger border-danger hover:brightness-110 focus-visible:ring-2 focus-visible:ring-error",
     "danger-ghost":
-      "text-red-400 border-transparent hover:text-red-300 hover:bg-red-500/10 focus:bg-red-500/20",
+      "text-error border-transparent hover:bg-error/10 focus-visible:bg-error/15",
     ghost:
-      "text-current border-transparent hover:bg-mid-gray/10 hover:border-logo-primary focus:bg-mid-gray/20",
+      "text-current border-transparent hover:bg-control focus-visible:bg-control",
   };
 
   const sizeClasses = {
-    sm: "px-2 py-1 text-xs",
-    md: "px-4 py-[5px] text-sm",
-    lg: "px-4 py-2 text-base",
+    sm: "rounded-xl px-2 py-1 text-xs",
+    md: "rounded-xl px-4 py-[5px] text-sm",
+    lg: "rounded-xl px-4 py-2 text-base",
+    // Matches the other controls in the row layout (see settingsRows.ts).
+    row: "min-h-9 rounded-lg px-3.5 py-1 text-sm",
   };
 
   return (

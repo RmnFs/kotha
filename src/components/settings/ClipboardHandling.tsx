@@ -1,49 +1,25 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { Dropdown } from "../ui/Dropdown";
-import { SettingContainer } from "../ui/SettingContainer";
+import { ToggleSwitch } from "../ui/ToggleSwitch";
 import { useSettings } from "../../hooks/useSettings";
-import type { ClipboardHandling } from "@/bindings";
 
-interface ClipboardHandlingProps {
-  descriptionMode?: "inline" | "tooltip";
-  grouped?: boolean;
-}
+/** Leaves the new text on the clipboard instead of restoring what was there. */
+export const ClipboardHandlingSetting: React.FC = () => {
+  const { t } = useTranslation();
+  const { getSetting, updateSetting, isUpdating } = useSettings();
 
-export const ClipboardHandlingSetting: React.FC<ClipboardHandlingProps> =
-  React.memo(({ descriptionMode = "tooltip", grouped = false }) => {
-    const { t } = useTranslation();
-    const { getSetting, updateSetting, isUpdating } = useSettings();
-
-    const clipboardHandlingOptions = [
-      {
-        value: "dont_modify",
-        label: t("settings.advanced.clipboardHandling.options.dontModify"),
-      },
-      {
-        value: "copy_to_clipboard",
-        label: t("settings.advanced.clipboardHandling.options.copyToClipboard"),
-      },
-    ];
-
-    const selectedHandling = (getSetting("clipboard_handling") ||
-      "dont_modify") as ClipboardHandling;
-
-    return (
-      <SettingContainer
-        title={t("settings.advanced.clipboardHandling.title")}
-        description={t("settings.advanced.clipboardHandling.description")}
-        descriptionMode={descriptionMode}
-        grouped={grouped}
-      >
-        <Dropdown
-          options={clipboardHandlingOptions}
-          selectedValue={selectedHandling}
-          onSelect={(value) =>
-            updateSetting("clipboard_handling", value as ClipboardHandling)
-          }
-          disabled={isUpdating("clipboard_handling")}
-        />
-      </SettingContainer>
-    );
-  });
+  return (
+    <ToggleSwitch
+      checked={getSetting("clipboard_handling") === "copy_to_clipboard"}
+      onChange={(keep) =>
+        updateSetting(
+          "clipboard_handling",
+          keep ? "copy_to_clipboard" : "dont_modify",
+        )
+      }
+      isUpdating={isUpdating("clipboard_handling")}
+      label={t("settings.advanced.clipboardHandling.title")}
+      description={t("settings.advanced.clipboardHandling.description")}
+    />
+  );
+};
