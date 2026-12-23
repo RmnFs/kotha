@@ -75,7 +75,7 @@ The post-processing shortcut follows the same local route, then sends the transc
 5. If Romanization is enabled, the transcript is sent to the selected Groq, Gemini, or OpenAI model.
 6. A successful Latin-script result is pasted. If only Romanization fails, the verified raw Bangla transcript is pasted instead.
 
-Bangla recordings stop automatically after two minutes. This route does not load a local speech model. The audio and the final text are saved on your computer in **History**, under the same limit as local recordings. **Re-transcribe** on a Bangla entry sends its audio to Deepgram again, and its text to your LLM if Romanization is on.
+Bangla recordings stop automatically after two minutes. This route does not load a local speech model. The audio and the final text are saved on your computer in **History**, under the same limit as local recordings. **Transcribe again** on a Bangla entry sends its audio to Deepgram again, and its text to your LLM if Romanization is on.
 
 For the detailed implementation and failure contracts, see [KOTHA_CODEBASE_MAP.md](KOTHA_CODEBASE_MAP.md).
 
@@ -91,6 +91,8 @@ Kotha does not treat every route as offline. Network use depends on the feature 
 | Bangla streaming transcription | Filtered audio frames while recording        | Configured Deepgram endpoint               |
 | Bangla Romanization            | Verified Bangla transcript                   | Selected Groq, Gemini, or OpenAI endpoint  |
 | Optional post-processing       | Local transcription text and selected prompt | Selected post-processing provider          |
+
+With OpenAI and `gpt-6-luna` or `gpt-5.6-luna`, Kotha connects to OpenAI when a Bangla recording starts and sends only its fixed instructions. Your words follow after transcription.
 
 Provider API keys are entered by the user and stored in Kotha's application settings. They are redacted from diagnostic formatting, but the current implementation does not use the operating system keychain. Do not share `settings_store.json` or unreviewed logs.
 
@@ -167,7 +169,7 @@ If the built-in downloader cannot operate behind a proxy or restricted network:
 2. Create its `models` directory if it does not exist.
 3. Download the exact catalog file from its listed Handy or Hugging Face source.
 4. Preserve the expected filename or extracted directory name.
-5. Place it under `models`, then use **Rescan Local Models** or restart Kotha.
+5. Place it under `models`, then open **Settings → Models → English**, choose **Show all**, and use **Look again**. You can also restart Kotha.
 
 Kotha can also discover user-provided compatible `.bin` and `.gguf` models. Model architecture and capabilities are inspected before the model is offered in Settings. Community models remain the user's responsibility and may not support every language, accelerator, translation, or streaming feature.
 
