@@ -257,7 +257,7 @@ fn read_reply(response: &Value) -> Result<PreparedReply, Failure> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{romanize_bangla, RomanizationInput, GROQ_PROVIDER_ID};
+    use super::super::{romanize_bangla, RomanizationInput, GEMINI_PROVIDER_ID};
     use super::*;
     use crate::bangla_transcription::CancellationContext;
     use crate::settings::get_default_settings;
@@ -466,10 +466,10 @@ mod tests {
         assert_eq!(supported_settings(&settings), None);
 
         let mut settings = openai_settings();
-        settings.bangla_romanization_provider_id = GROQ_PROVIDER_ID.to_string();
+        settings.bangla_romanization_provider_id = GEMINI_PROVIDER_ID.to_string();
         settings
             .bangla_romanization_api_keys
-            .insert(GROQ_PROVIDER_ID.to_string(), "test-key".to_string());
+            .insert(GEMINI_PROVIDER_ID.to_string(), "test-key".to_string());
         assert_eq!(supported_settings(&settings), None);
     }
 }

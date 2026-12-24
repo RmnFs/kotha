@@ -1,6 +1,7 @@
 use super::model_capabilities::{
     CapabilityProbe, CapabilityProber, Compatibility, GgufHeaderProber,
 };
+use crate::bangla_local::{is_bangla_model, BanglaLocalModel};
 use crate::settings::{get_settings, write_settings};
 use anyhow::Result;
 use flate2::read::GzDecoder;
@@ -21,7 +22,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 mod download;
 
-use download::{HttpDownloadOutcome, DOWNLOAD_STALL_TIMEOUT};
+use download::{ExpectedFile, HttpDownloadOutcome, DOWNLOAD_STALL_TIMEOUT};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub enum EngineType {
@@ -1111,6 +1112,12 @@ impl ModelManager {
         // find. Additive — see `seed_catalog_models`.
         Self::seed_catalog_models(&mut available_models);
 
+        // The Bangla models share the download, delete and lookup code, but are
+        // left out of `get_available_models`.
+        for model in BanglaLocalModel::ALL {
+            available_models.insert(model.id().to_string(), model.to_model_info());
+        }
+
         // Auto-discover custom transcribe-cpp models (.bin / .gguf) in the models directory
         if let Err(e) = Self::discover_custom_transcribe_models(&models_dir, &mut available_models)
         {
@@ -1144,10 +1151,16 @@ impl ModelManager {
         Ok(manager)
     }
 
+    /// Every model that can be offered or chosen for English. The Bangla ones
+    /// are listed by `bangla_local` instead.
     pub fn get_available_models(&self) -> Vec<ModelInfo> {
         let mut list: Vec<ModelInfo> = {
             let models = self.available_models.lock().unwrap();
-            models.values().cloned().collect()
+            models
+                .values()
+                .filter(|model| !is_bangla_model(&model.id))
+                .cloned()
+                .collect()
         };
         // Stable, reasonable order: catalog editorial rank first (lower = higher
         // priority), then any other recommended model, then by accuracy, speed,
@@ -1251,6 +1264,24 @@ impl ModelManager {
     pub fn get_model_info(&self, model_id: &str) -> Option<ModelInfo> {
         let models = self.available_models.lock().unwrap();
         models.get(model_id).cloned()
+    }
+
+    /// Whether a download of this model is running, or still stopping.
+    pub(crate) fn is_transfer_active(&self, model_id: &str) -> bool {
+        self.cancel_flags.lock().unwrap().contains_key(model_id)
+    }
+
+    /// Size of this model's unfinished download, read from disk so it is
+    /// current while the download runs.
+    pub(crate) fn partial_bytes(&self, model_id: &str) -> u64 {
+        self.get_model_info(model_id)
+            .and_then(|model| {
+                self.models_dir
+                    .join(format!("{}.partial", model.filename))
+                    .metadata()
+                    .ok()
+            })
+            .map_or(0, |metadata| metadata.len())
     }
 
     /// Reconcile a model's advertised capabilities with the ground truth from the
@@ -1370,6 +1401,11 @@ impl ModelManager {
         let mut vanished_alternates: Vec<String> = Vec::new();
 
         for model in models.values_mut() {
+            // A Bangla model can download while an English one finishes, which
+            // must not make it look stopped.
+            if is_bangla_model(&model.id) && downloading_ids.contains(&model.id) {
+                continue;
+            }
             if let ModelSource::HuggingFace { repo_id, revision } = &model.source {
                 // A models-dir copy counts too: mirror-fallback downloads land
                 // there, and it makes manual drop-ins of catalog files work.
@@ -2132,8 +2168,11 @@ impl ModelManager {
                 model_id,
                 &mirror.url,
                 &partial_path,
-                Some(mirror.size_bytes),
-                Some(&mirror.sha256),
+                ExpectedFile {
+                    size: Some(mirror.size_bytes),
+                    sha256: Some(&mirror.sha256),
+                },
+                false,
                 &cancel_token,
             )
             .await?
@@ -2175,6 +2214,11 @@ impl ModelManager {
             .models_dir
             .join(format!("{}.partial", &model_info.filename));
 
+        let bangla_model = BanglaLocalModel::from_id(model_id);
+        if let Some(folder) = model_path.parent() {
+            fs::create_dir_all(folder)?;
+        }
+
         // Don't download if complete version already exists
         if model_path.exists() {
             // Clean up any partial file that might exist
@@ -2209,15 +2253,19 @@ impl ModelManager {
             disarmed: false,
         };
 
-        // URL sources carry no authoritative size, so the helper falls back to
-        // the server's content-length for progress and completeness checks.
+        // Other URL sources carry no authoritative size, so the helper falls
+        // back to the server's content-length for progress and completeness
+        // checks.
         match self
             .download_http_resumable(
                 model_id,
                 &url,
                 &partial_path,
-                None,
-                expected_sha256.as_deref(),
+                ExpectedFile {
+                    size: bangla_model.map(|model| model.file().size_bytes),
+                    sha256: expected_sha256.as_deref(),
+                },
+                bangla_model.is_some(),
                 &cancel_token,
             )
             .await?

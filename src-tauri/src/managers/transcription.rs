@@ -1947,7 +1947,7 @@ fn resolve_device_index(index: usize) -> Result<(Backend, i32)> {
 /// it is actually registered — otherwise it falls back to `Auto` so the load
 /// never fails outright on a machine without that GPU backend. An emulated x64
 /// process on Windows ARM64 forces strict CPU for every setting.
-fn select_transcribe_backend(setting: TranscribeAcceleratorSetting) -> Backend {
+pub(crate) fn select_transcribe_backend(setting: TranscribeAcceleratorSetting) -> Backend {
     match effective_transcribe_accelerator(setting, transcribe_gpu_disabled_for_host()) {
         TranscribeAcceleratorSetting::Cpu => Backend::Cpu,
         TranscribeAcceleratorSetting::Auto => Backend::Auto,
@@ -1992,7 +1992,7 @@ fn select_transcribe_backend(setting: TranscribeAcceleratorSetting) -> Backend {
 /// only when the user chose the GPU accelerator and the stored index still
 /// resolves to a registered GPU device — otherwise fall back to `0` so a stale
 /// selection can never fail the load.
-fn resolve_gpu_device(setting: TranscribeAcceleratorSetting, gpu_device: i32) -> i32 {
+pub(crate) fn resolve_gpu_device(setting: TranscribeAcceleratorSetting, gpu_device: i32) -> i32 {
     if transcribe_gpu_disabled_for_host()
         || setting != TranscribeAcceleratorSetting::Gpu
         || gpu_device <= 0

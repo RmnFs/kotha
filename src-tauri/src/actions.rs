@@ -3,17 +3,19 @@ use crate::apple_intelligence;
 use crate::audio_feedback::{play_feedback_sound, play_feedback_sound_blocking, SoundType};
 use crate::audio_toolkit::{is_microphone_access_denied, is_no_input_device_error, VadPolicy};
 use crate::bangla_diagnostics::{self, BanglaDiagnostic, BanglaDiagnosticOutcomeCategory};
+use crate::bangla_local::{BanglaLocalEngine, BanglaScript};
 use crate::bangla_notice::{
     recording_start_notice, romanization_fallback_notice, romanization_setup_notice,
     stt_failure_notice, BanglaNotice, PASTE_FAILED_COPIED_NOTICE, PASTE_FAILED_NOTICE,
 };
 use crate::bangla_romanization::{
-    check_romanization_setup, romanize_bangla, PreparedRomanization, RomanizationDiagnostics,
-    RomanizationError, RomanizationInput,
+    romanize_bangla, PreparedRomanization, RomanizationDiagnostics, RomanizationError,
+    RomanizationInput,
 };
+use crate::bangla_route::{self, BanglaRoute};
 use crate::bangla_transcription::{
-    check_bangla_stt_setup, transcribe_bangla, BanglaStreamingManager, BanglaSttError,
-    CancellationContext, RecordedAudio, MAX_BANGLA_AUDIO_SAMPLES,
+    BanglaStreamingManager, BanglaSttError, CancellationContext, RecordedAudio,
+    MAX_BANGLA_AUDIO_SAMPLES,
 };
 use crate::managers::audio::AudioRecordingManager;
 use crate::managers::history::HistoryManager;
@@ -60,6 +62,9 @@ struct BanglaRecordingStart {
     session_id: u64,
     binding_id: String,
     started_at: Instant,
+    /// Fixed for the whole recording, so audio never goes somewhere the user
+    /// had not chosen when they started talking.
+    route: BanglaRoute,
     stt_provider: String,
     stt_model: String,
     streaming: bool,
@@ -97,6 +102,8 @@ struct BanglaTranscriptionErrorEvent {
     error_type: String,
     /// Which service failed, so the message can name it.
     provider: String,
+    /// Progress of the model download the user has to wait for.
+    percentage: Option<u8>,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -133,10 +140,11 @@ impl BanglaLatency {
     fn new(
         enabled: bool,
         settings: &AppSettings,
+        route: BanglaRoute,
         recording_started_at: Option<Instant>,
         post_stop_started_at: Instant,
     ) -> Self {
-        let romanization_enabled = should_romanize_bangla(settings);
+        let romanization_enabled = route.romanizes_online(settings);
         let romanization_provider =
             romanization_enabled.then(|| settings.bangla_romanization_provider_id.clone());
         let romanization_model = romanization_enabled.then(|| {
@@ -149,16 +157,12 @@ impl BanglaLatency {
         Self {
             enabled,
             romanization_enabled,
-            stt_provider: settings.bangla_stt_provider_id.clone(),
-            stt_model: settings
-                .bangla_stt_models
-                .get(&settings.bangla_stt_provider_id)
-                .cloned()
-                .unwrap_or_default(),
-            stt_transport: if settings.uses_bangla_streaming() {
+            stt_provider: route.provider_id(settings),
+            stt_model: route.model_id(settings),
+            stt_transport: if route.streams(settings) {
                 "streaming".to_string()
             } else {
-                "batch".to_string()
+                route.transport().to_string()
             },
             romanization_provider,
             romanization_model,
@@ -369,9 +373,24 @@ where
     }
 }
 
-/// Bangla capture shares the ordinary recorder/VAD lifecycle and bypasses local
-/// model inference. The persisted mode decides whether Deepgram receives the
-/// recorder frames during capture or a completed WAV after release.
+/// Unloads the on-device Bangla model when a recording ends, if the "unload
+/// model" setting says to do so immediately. Covers every way out, including
+/// recordings that never reach the model.
+struct BanglaModelGuard(AppHandle);
+
+impl Drop for BanglaModelGuard {
+    fn drop(&mut self) {
+        self.0
+            .state::<Arc<BanglaLocalEngine>>()
+            .recording_abandoned();
+    }
+}
+
+/// Bangla capture shares the ordinary recorder/VAD lifecycle and never touches
+/// the English model. `BanglaRoute` decides whether the recording is
+/// transcribed on this device or online. Online, the persisted mode decides
+/// whether Deepgram receives the recorder frames during capture or a completed
+/// WAV after release.
 fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
     let start_time = Instant::now();
     debug!(
@@ -382,19 +401,29 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
     let settings = get_settings(app);
     // Nothing can be transcribed without this, so say why now instead of
     // after up to two minutes of talking.
-    if let Err(error) = check_bangla_stt_setup(&settings) {
-        report_stt_failure(app, error, &settings.bangla_stt_provider_id);
-        let mut latency = BanglaLatency::new(settings.debug_mode, &settings, None, Instant::now());
-        latency.set_error(error.event_code());
-        latency.finish(app, "setup_incomplete", 0, 0);
-        return;
+    let route = match bangla_route::ready_route(app, &settings) {
+        Ok(route) => route,
+        Err(error) => {
+            let route = BanglaRoute::chosen(&settings).unwrap_or(BanglaRoute::Online);
+            report_stt_failure(app, error, &route.provider_id(&settings));
+            let mut latency =
+                BanglaLatency::new(settings.debug_mode, &settings, route, None, Instant::now());
+            latency.set_error(error.event_code());
+            latency.finish(app, "setup_incomplete", 0, 0);
+            return;
+        }
+    };
+    let local_engine = app.state::<Arc<BanglaLocalEngine>>();
+    if let BanglaRoute::OnDevice(model) = route {
+        // Loading takes about a second, so do it while the user talks.
+        local_engine.preload(model);
     }
 
     let rm = app.state::<Arc<AudioRecordingManager>>();
 
     // VAD remains useful for the shared capture path. Unlike the local action,
-    // this branch does not touch ModelManager, TranscriptionManager, or a
-    // local streaming session.
+    // this branch does not touch TranscriptionManager or a local streaming
+    // session.
     let rm_clone = Arc::clone(&rm);
     std::thread::spawn(move || {
         if let Err(e) = rm_clone.preload_vad() {
@@ -409,7 +438,7 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
     // this recording has a chance to become active.
     *BANGLA_RECORDING_START.lock().unwrap() = None;
     let bangla_streaming = app.state::<Arc<BanglaStreamingManager>>();
-    let use_streaming = settings.uses_bangla_streaming();
+    let use_streaming = route.streams(&settings);
     if use_streaming {
         // Open the bounded route before capture begins. Frames can queue while
         // the WebSocket handshake completes without blocking the recorder.
@@ -430,15 +459,11 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
     // cloud modes use the existing compact recording overlay. Without a working
     // LLM setup the recording is still useful, but say first that it will
     // paste plain Bangla.
-    let romanization_setup = if should_romanize_bangla(&settings) {
-        check_romanization_setup(&settings)
-    } else {
-        Ok(())
-    };
-    match romanization_setup {
+    match route.check_romanization(&settings) {
         Ok(()) => show_recording_overlay(app, OverlayLanguage::Bangla),
         Err(error) => {
-            let notice = romanization_setup_notice(error);
+            let on_device = matches!(route, BanglaRoute::OnDevice(_));
+            let notice = romanization_setup_notice(error, on_device);
             utils::show_notice_then_recording_overlay(
                 app,
                 notice.kind,
@@ -491,14 +516,12 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
             session_id,
             binding_id: binding_id.to_string(),
             started_at: recording_started_at,
-            stt_provider: settings.bangla_stt_provider_id.clone(),
-            stt_model: settings
-                .bangla_stt_models
-                .get(&settings.bangla_stt_provider_id)
-                .cloned()
-                .unwrap_or_default(),
+            route,
+            stt_provider: route.provider_id(&settings),
+            stt_model: route.model_id(&settings),
             streaming: use_streaming,
-            prepared_romanization: should_romanize_bangla(&settings)
+            prepared_romanization: route
+                .romanizes_online(&settings)
                 .then(|| PreparedRomanization::start(&settings))
                 .flatten(),
         });
@@ -527,6 +550,7 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
         });
     } else {
         bangla_streaming.cancel_active();
+        local_engine.recording_abandoned();
         change_tray_icon(app, TrayIconState::Idle);
         if let Some(err) = recording_error {
             let error_type = if is_microphone_access_denied(&err) {
@@ -538,7 +562,7 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
             };
             show_bangla_notice(app, recording_start_notice(error_type));
             let mut latency =
-                BanglaLatency::new(settings.debug_mode, &settings, None, Instant::now());
+                BanglaLatency::new(settings.debug_mode, &settings, route, None, Instant::now());
             latency.set_error(error_type);
             latency.finish(app, "recording_start_failed", 0, 0);
             let _ = app.emit(
@@ -554,7 +578,11 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
     debug!(
         "Bangla transcription start completed in {:?} (transport={})",
         start_time.elapsed(),
-        if use_streaming { "streaming" } else { "batch" }
+        if use_streaming {
+            "streaming"
+        } else {
+            route.transport()
+        }
     );
 }
 
@@ -565,10 +593,12 @@ pub(crate) fn finish_cancelled_bangla_recording(app: &AppHandle) {
     let Some(recording_start) = BANGLA_RECORDING_START.lock().unwrap().take() else {
         return;
     };
+    app.state::<Arc<BanglaLocalEngine>>().recording_abandoned();
     let settings = get_settings(app);
     let mut latency = BanglaLatency::new(
         settings.debug_mode,
         &settings,
+        recording_start.route,
         Some(recording_start.started_at),
         Instant::now(),
     );
@@ -577,7 +607,7 @@ pub(crate) fn finish_cancelled_bangla_recording(app: &AppHandle) {
     latency.stt_transport = if recording_start.streaming {
         "streaming".to_string()
     } else {
-        "batch".to_string()
+        recording_start.route.transport().to_string()
     };
     latency.recording_stop_reason = "cancelled".to_string();
     latency.audio_duration_ms = recording_start.started_at.elapsed().as_millis();
@@ -642,7 +672,7 @@ fn stop_bangla_recording(
     let rm = Arc::clone(&app.state::<Arc<AudioRecordingManager>>());
     let bangla_streaming = Arc::clone(&app.state::<Arc<BanglaStreamingManager>>());
 
-    // Keep the normal working state visible while cloud transcription finishes.
+    // Keep the normal working state visible while transcription finishes.
     change_tray_icon(app, TrayIconState::Transcribing);
     if stop_reason == BanglaStopReason::LimitReached {
         // The user did not stop this recording, so say why it ended.
@@ -657,12 +687,15 @@ fn stop_bangla_recording(
     let cancel_generation = rm.cancel_generation();
     let settings = get_settings(app);
     let recording_started_at = Some(recording_start.started_at);
+    let route = recording_start.route;
 
     tauri::async_runtime::spawn(async move {
         let _guard = FinishGuard(ah.clone());
+        let _model_guard = BanglaModelGuard(ah.clone());
         let mut latency = BanglaLatency::new(
             settings.debug_mode,
             &settings,
+            route,
             recording_started_at,
             post_stop_started_at,
         );
@@ -695,7 +728,7 @@ fn stop_bangla_recording(
         samples.truncate(MAX_BANGLA_AUDIO_SAMPLES);
         latency.recorder_stop_ms = recorder_stop_started_at.elapsed().as_millis();
         // The Bangla recorder is always 16 kHz mono. This duration is useful
-        // context for comparing cloud stage latency across recordings.
+        // context for comparing stage latency across recordings.
         latency.audio_duration_ms = samples.len() as u128 * 1_000 / 16_000;
 
         if rm.was_cancelled_since(cancel_generation) {
@@ -728,7 +761,7 @@ fn stop_bangla_recording(
         // Stopping the recorder drains its resampler and invokes the audio
         // callback for the final frames before returning. The streaming
         // manager therefore queues CloseStream strictly after all captured
-        // audio. Batch mode returns `None` here.
+        // audio. Batch mode and on-device recordings return `None` here.
         let streaming_finalize_started_at = Instant::now();
         let Some(streaming_result) = complete_unless_cancelled(bangla_streaming.finish(), || {
             rm.was_cancelled_since(cancel_generation)
@@ -771,7 +804,7 @@ fn stop_bangla_recording(
                     failure.error.event_code()
                 );
                 let Some(batch_result) = complete_unless_cancelled(
-                    transcribe_bangla(audio, &settings, cancellation.clone()),
+                    bangla_route::transcribe(&ah, route, audio, &settings, cancellation.clone()),
                     || rm.was_cancelled_since(cancel_generation),
                 )
                 .await
@@ -788,15 +821,15 @@ fn stop_bangla_recording(
                 (batch_result, "streaming_batch_fallback")
             }
             None => {
-                // Current privacy-preserving mode: the complete in-memory WAV
-                // is uploaded only after the recording has stopped.
+                // The complete recording is transcribed on this device, or
+                // uploaded only now that it has stopped.
                 let Some(batch_result) = complete_unless_cancelled(
-                    transcribe_bangla(audio, &settings, cancellation.clone()),
+                    bangla_route::transcribe(&ah, route, audio, &settings, cancellation.clone()),
                     || rm.was_cancelled_since(cancel_generation),
                 )
                 .await
                 else {
-                    debug!("Bangla batch request cancelled");
+                    debug!("Bangla transcription cancelled");
                     latency.stt_ms = stt_started_at.elapsed().as_millis();
                     latency.set_error("cancelled");
                     latency.finish(&ah, "cancelled_during_stt", 0, 0);
@@ -804,7 +837,7 @@ fn stop_bangla_recording(
                     change_tray_icon(&ah, TrayIconState::Idle);
                     return;
                 };
-                (batch_result, "batch")
+                (batch_result, route.transport())
             }
         };
         latency.stt_ms = stt_started_at.elapsed().as_millis();
@@ -814,10 +847,14 @@ fn stop_bangla_recording(
             Ok(transcript) if !rm.was_cancelled_since(cancel_generation) => {
                 let raw_bangla = transcript.text;
 
-                // A disabled Romanization stage still uses the normal
-                // cancellation-safe paste contract; it simply avoids sending
-                // the verified Bangla transcript to an LLM provider.
-                if !should_romanize_bangla(&settings) {
+                // Without an online Romanization stage, the transcript is
+                // already in its final script. It uses the same
+                // cancellation-safe paste and is not sent to any provider.
+                if !route.romanizes_online(&settings) {
+                    let outcome = match route.transcript_script(&settings) {
+                        BanglaScript::Bangla => "pasted_raw",
+                        BanglaScript::EnglishLetters => "pasted_romanized",
+                    };
                     save_bangla_history(&ah, history_samples, raw_bangla.clone());
                     schedule_bangla_paste(
                         &ah,
@@ -825,7 +862,7 @@ fn stop_bangla_recording(
                         cancel_generation,
                         raw_bangla,
                         latency,
-                        "pasted_raw",
+                        outcome,
                         None,
                     );
                     return;
@@ -914,7 +951,7 @@ fn stop_bangla_recording(
                 }
             }
             Ok(_) | Err(BanglaSttError::Cancelled) => {
-                debug!("Bangla cloud result suppressed after cancellation");
+                debug!("Bangla result suppressed after cancellation");
                 latency.set_error("cancelled");
                 latency.finish(&ah, "cancelled_after_stt", 0, 0);
                 utils::hide_recording_overlay(&ah);
@@ -950,10 +987,6 @@ pub(crate) fn stop_bangla_recording_at_limit(
     )
 }
 
-fn should_romanize_bangla(settings: &AppSettings) -> bool {
-    settings.bangla_romanization_enabled
-}
-
 /// Save a finished Bangla recording to history without delaying the paste.
 /// Call only after the last cancellation check, so cancelled recordings are
 /// never kept.
@@ -967,7 +1000,7 @@ fn save_bangla_history(app: &AppHandle, samples: Vec<f32>, text: String) {
 }
 
 /// Run a saved Bangla recording through transcription and Romanization again, for
-/// the History page. If Romanization fails, the plain Bangla is returned only
+/// the History page, on the route chosen now. If Romanization fails, the plain Bangla is returned only
 /// when `has_text` is false, so a retry never replaces good text with worse.
 /// Errors are the content-free codes used by the settings window.
 pub(crate) async fn retranscribe_bangla(
@@ -977,17 +1010,19 @@ pub(crate) async fn retranscribe_bangla(
 ) -> Result<String, String> {
     let settings = get_settings(app);
     let never_cancelled = CancellationContext::new(|| false);
-    let stt_result = match RecordedAudio::from_recorder(samples) {
-        Ok(audio) => transcribe_bangla(audio, &settings, never_cancelled.clone()).await,
-        Err(error) => Err(error),
+    let report = |error: BanglaSttError| {
+        let route = BanglaRoute::chosen(&settings).unwrap_or(BanglaRoute::Online);
+        emit_bangla_transcription_error(app, error, &route.provider_id(&settings));
+        error.event_code().to_string()
     };
-    let raw_bangla = stt_result
-        .map_err(|error| {
-            emit_bangla_transcription_error(app, error, &settings.bangla_stt_provider_id);
-            error.event_code().to_string()
-        })?
-        .text;
-    if !should_romanize_bangla(&settings) {
+    let route = bangla_route::ready_route(app, &settings).map_err(report)?;
+    let audio = RecordedAudio::from_recorder(samples).map_err(report)?;
+    let raw_bangla =
+        bangla_route::transcribe(app, route, audio, &settings, never_cancelled.clone())
+            .await
+            .map_err(report)?
+            .text;
+    if !route.romanizes_online(&settings) {
         return Ok(raw_bangla);
     }
 
@@ -1118,7 +1153,13 @@ fn schedule_bangla_paste(
 /// window is closed. A setup problem also raises the tray warning, which stays
 /// until a Bangla setting is saved or a later run succeeds.
 fn show_bangla_notice(app: &AppHandle, notice: BanglaNotice) {
-    utils::show_overlay_notice(app, notice.kind, notice.message_key, notice.duration);
+    utils::show_overlay_notice(
+        app,
+        notice.kind,
+        notice.message_key,
+        notice.percentage,
+        notice.duration,
+    );
     if notice.setup_problem {
         utils::set_bangla_setup_warning(app, true);
     }
@@ -1137,12 +1178,16 @@ fn report_stt_failure(app: &AppHandle, error: BanglaSttError, provider_id: &str)
 fn emit_bangla_transcription_error(app: &AppHandle, error: BanglaSttError, provider_id: &str) {
     // Error variants are deliberately content-free. Do not add provider body,
     // API-key, audio, transcript, or endpoint details to this event or logs.
-    warn!("Bangla cloud transcription failed: {}", error.event_code());
+    warn!("Bangla transcription failed: {}", error.event_code());
     let _ = app.emit(
         "bangla-transcription-error",
         BanglaTranscriptionErrorEvent {
             error_type: error.event_code().to_string(),
             provider: provider_id.to_string(),
+            percentage: match error {
+                BanglaSttError::LocalModelDownloading { percentage } => Some(percentage),
+                _ => None,
+            },
         },
     );
 }
@@ -2023,11 +2068,12 @@ pub static ACTION_MAP: Lazy<HashMap<String, Arc<dyn ShortcutAction>>> = Lazy::ne
 mod tests {
     use super::{
         bangla_outcome_category, bangla_recording_matches, complete_unless_cancelled,
-        is_blank_transcription, should_romanize_bangla, should_use_streaming_overlay,
-        strip_think_block, BanglaRecordingStart,
+        is_blank_transcription, should_use_streaming_overlay, strip_think_block,
+        BanglaRecordingStart,
     };
     use crate::bangla_diagnostics::BanglaDiagnosticOutcomeCategory;
-    use crate::settings::{get_default_settings, OverlayStyle};
+    use crate::bangla_route::BanglaRoute;
+    use crate::settings::OverlayStyle;
     use std::future;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
@@ -2045,15 +2091,6 @@ mod tests {
     fn non_blank_transcription_is_kept() {
         assert!(!is_blank_transcription("hello"));
         assert!(!is_blank_transcription("  hello  "));
-    }
-
-    #[test]
-    fn bangla_romanization_route_follows_the_persisted_setting() {
-        let mut settings = get_default_settings();
-        assert!(should_romanize_bangla(&settings));
-
-        settings.bangla_romanization_enabled = false;
-        assert!(!should_romanize_bangla(&settings));
     }
 
     #[test]
@@ -2086,6 +2123,7 @@ mod tests {
             session_id: 42,
             binding_id: "transcribe_bangla_romanized".to_string(),
             started_at: Instant::now(),
+            route: BanglaRoute::Online,
             stt_provider: "deepgram".to_string(),
             stt_model: "nova-3".to_string(),
             streaming: true,

@@ -86,6 +86,7 @@ pub(crate) fn allow_fn_recording(app: &AppHandle) -> bool {
                 app,
                 OverlayNoticeKind::Warning,
                 CONFLICT_NOTICE_KEY,
+                None,
                 CONFLICT_NOTICE_DURATION,
             );
             false

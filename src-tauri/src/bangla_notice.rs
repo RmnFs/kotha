@@ -22,6 +22,8 @@ pub(crate) struct BanglaNotice {
     /// Key under `overlay.notice.*` in the English translation resource.
     pub message_key: &'static str,
     pub duration: Duration,
+    /// Download progress for the message, if it shows any.
+    pub percentage: Option<u8>,
     /// True when the user must change a Bangla setting to fix the failure.
     pub setup_problem: bool,
 }
@@ -32,6 +34,7 @@ impl BanglaNotice {
             kind: OverlayNoticeKind::Error,
             message_key,
             duration: SETUP_NOTICE_DURATION,
+            percentage: None,
             setup_problem: true,
         }
     }
@@ -41,6 +44,7 @@ impl BanglaNotice {
             kind: OverlayNoticeKind::Error,
             message_key,
             duration: NOTICE_DURATION,
+            percentage: None,
             setup_problem: false,
         }
     }
@@ -55,6 +59,7 @@ impl BanglaNotice {
             } else {
                 NOTICE_DURATION
             },
+            percentage: None,
             setup_problem,
         }
     }
@@ -64,6 +69,7 @@ impl BanglaNotice {
             kind: OverlayNoticeKind::Info,
             message_key,
             duration: BRIEF_NOTICE_DURATION,
+            percentage: None,
             setup_problem: false,
         }
     }
@@ -109,6 +115,15 @@ pub(crate) fn stt_failure_notice(error: BanglaSttError, provider_id: &str) -> Op
         }
         E::EmptyAudio | E::EmptyTranscript => BanglaNotice::info("no_speech"),
         E::AudioTooLong => BanglaNotice::error("recording_too_long"),
+        E::NotSetUp => BanglaNotice::setup("bangla_not_set_up"),
+        E::LocalModelMissing => BanglaNotice::setup("local_model_missing"),
+        E::LocalModelDownloading { percentage } => BanglaNotice {
+            duration: NOTICE_DURATION,
+            percentage: Some(percentage),
+            ..BanglaNotice::info("local_model_downloading")
+        },
+        E::LocalModelLoad => BanglaNotice::setup("local_model_load"),
+        E::LocalEngine => BanglaNotice::error("local_engine"),
     })
 }
 
@@ -119,6 +134,7 @@ pub(crate) fn romanization_fallback_notice(error: RomanizationError) -> Option<B
     Some(match error {
         E::Cancelled => return None,
         E::MissingConfiguration => BanglaNotice::fallback("fallback_key_missing", true),
+        E::ServiceRetired => BanglaNotice::fallback("fallback_choose_service", true),
         E::Authentication => BanglaNotice::fallback("fallback_key_rejected", true),
         E::PermissionDenied => BanglaNotice::fallback("fallback_access_denied", true),
         E::ModelUnavailable => BanglaNotice::fallback("fallback_model_not_found", true),
@@ -138,9 +154,12 @@ pub(crate) fn romanization_fallback_notice(error: RomanizationError) -> Option<B
 }
 
 /// Romanization cannot run, so this recording will paste plain Bangla. Shown
-/// on the pill as the recording starts.
-pub(crate) fn romanization_setup_notice(error: RomanizationError) -> BanglaNotice {
+/// on the pill as the recording starts. On this device there is another way
+/// out: Flex writes English letters without a key.
+pub(crate) fn romanization_setup_notice(error: RomanizationError, on_device: bool) -> BanglaNotice {
     let message_key = match error {
+        RomanizationError::ServiceRetired => "raw_choose_service",
+        RomanizationError::MissingConfiguration if on_device => "raw_key_missing_on_device",
         RomanizationError::MissingConfiguration => "raw_key_missing",
         _ => "raw_check_settings",
     };
@@ -167,7 +186,7 @@ pub(crate) fn recording_start_notice(error_type: &str) -> BanglaNotice {
 mod tests {
     use super::*;
 
-    const ALL_STT_ERRORS: [BanglaSttError; 13] = [
+    const ALL_STT_ERRORS: [BanglaSttError; 18] = [
         BanglaSttError::Cancelled,
         BanglaSttError::MissingConfiguration,
         BanglaSttError::UnsupportedProvider,
@@ -181,11 +200,17 @@ mod tests {
         BanglaSttError::Provider,
         BanglaSttError::MalformedResponse,
         BanglaSttError::EmptyTranscript,
+        BanglaSttError::NotSetUp,
+        BanglaSttError::LocalModelMissing,
+        BanglaSttError::LocalModelDownloading { percentage: 43 },
+        BanglaSttError::LocalModelLoad,
+        BanglaSttError::LocalEngine,
     ];
 
-    const ALL_ROMANIZATION_ERRORS: [RomanizationError; 16] = [
+    const ALL_ROMANIZATION_ERRORS: [RomanizationError; 17] = [
         RomanizationError::Cancelled,
         RomanizationError::MissingConfiguration,
+        RomanizationError::ServiceRetired,
         RomanizationError::UnsupportedProvider,
         RomanizationError::InvalidConfiguration,
         RomanizationError::EmptyInput,
@@ -230,6 +255,9 @@ mod tests {
             BanglaSttError::Authentication,
             BanglaSttError::InvalidConfiguration,
             BanglaSttError::UnsupportedProvider,
+            BanglaSttError::NotSetUp,
+            BanglaSttError::LocalModelMissing,
+            BanglaSttError::LocalModelLoad,
         ] {
             let notice = stt_failure_notice(error, "openai").unwrap();
             assert!(notice.setup_problem, "{error:?} should be a setup problem");
@@ -257,6 +285,30 @@ mod tests {
     }
 
     #[test]
+    fn a_running_download_shows_its_progress_and_is_not_a_problem() {
+        let notice = stt_failure_notice(
+            BanglaSttError::LocalModelDownloading { percentage: 43 },
+            "on_device",
+        )
+        .unwrap();
+        assert_eq!(notice.percentage, Some(43));
+        assert_eq!(notice.kind, OverlayNoticeKind::Info);
+        assert!(!notice.setup_problem);
+    }
+
+    #[test]
+    fn a_missing_key_on_device_also_points_to_flex() {
+        let key = |error, on_device| romanization_setup_notice(error, on_device).message_key;
+        let missing = RomanizationError::MissingConfiguration;
+        assert_eq!(key(missing, false), "raw_key_missing");
+        assert_eq!(key(missing, true), "raw_key_missing_on_device");
+        for on_device in [false, true] {
+            let retired = RomanizationError::ServiceRetired;
+            assert_eq!(key(retired, on_device), "raw_choose_service");
+        }
+    }
+
+    #[test]
     fn no_speech_is_a_brief_informational_notice() {
         for error in [BanglaSttError::EmptyAudio, BanglaSttError::EmptyTranscript] {
             let notice = stt_failure_notice(error, "openai").unwrap();
@@ -277,6 +329,7 @@ mod tests {
         }
         for error in [
             RomanizationError::MissingConfiguration,
+            RomanizationError::ServiceRetired,
             RomanizationError::Authentication,
             RomanizationError::PermissionDenied,
             RomanizationError::ModelUnavailable,
@@ -315,9 +368,11 @@ mod tests {
             keys.push(recording_start_notice(error_type).message_key);
         }
         for error in ALL_ROMANIZATION_ERRORS {
-            let notice = romanization_setup_notice(error);
-            assert!(notice.setup_problem);
-            keys.push(notice.message_key);
+            for on_device in [false, true] {
+                let notice = romanization_setup_notice(error, on_device);
+                assert!(notice.setup_problem);
+                keys.push(notice.message_key);
+            }
         }
         keys.push("generic_error");
 

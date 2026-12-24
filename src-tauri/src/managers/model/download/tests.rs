@@ -577,3 +577,168 @@ async fn http_cancel_during_stalled_body_keeps_partial() {
         "bytes received before the cancel must be kept for resume"
     );
 }
+
+// ── Reconnecting downloads ────────────────────────────────────────────────
+
+const NO_WAIT: [Duration; 2] = [Duration::from_millis(1); 2];
+
+/// Serve one connection per response, in order, then stop listening. Yields
+/// the request heads.
+async fn serve_in_turn(responses: Vec<Vec<u8>>) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        let mut heads = Vec::new();
+        for response in responses {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            heads.push(read_request_head(&mut sock).await.to_lowercase());
+            let _ = sock.write_all(&response).await;
+            let _ = sock.shutdown().await;
+        }
+        heads
+    });
+    (format!("http://{}/file", addr), handle)
+}
+
+/// Announces the whole file but closes after `sent`, like a lost connection.
+fn interrupted(from: usize, sent: &[u8], total: usize) -> Vec<u8> {
+    let (status, range) = if from == 0 {
+        ("200 OK", String::new())
+    } else {
+        (
+            "206 Partial Content",
+            format!("Content-Range: bytes {from}-{}/{total}\r\n", total - 1),
+        )
+    };
+    let mut response = format!(
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{range}\r\n",
+        total - from
+    )
+    .into_bytes();
+    response.extend_from_slice(sent);
+    response
+}
+
+/// Returns the outcome and how often the user was told it is reconnecting.
+async fn run_reconnecting(
+    url: &str,
+    partial: &Path,
+    body: &[u8],
+    delays: &[Duration],
+    cancel: &CancellationToken,
+) -> (Result<HttpDownloadOutcome>, usize) {
+    let reconnects = std::sync::atomic::AtomicUsize::new(0);
+    let sha256 = sha_hex(body);
+    let outcome = ModelManager::download_with_reconnect(
+        "test/model",
+        url,
+        partial,
+        ExpectedFile {
+            size: Some(body.len() as u64),
+            sha256: Some(&sha256),
+        },
+        delays,
+        cancel,
+        &|event| {
+            if matches!(event, HttpDownloadEvent::Reconnecting) {
+                reconnects.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        },
+    )
+    .await;
+    (outcome, reconnects.into_inner())
+}
+
+#[tokio::test]
+async fn reconnecting_download_continues_where_it_stopped() {
+    let body = b"0123456789";
+    let (url, server) = serve_in_turn(vec![
+        interrupted(0, &body[..4], 10),
+        interrupted(4, &body[4..7], 10),
+        interrupted(7, &body[7..], 10),
+    ])
+    .await;
+    let dir = TempDir::new().unwrap();
+    let partial = dir.path().join("m.partial");
+
+    let (outcome, reconnects) =
+        run_reconnecting(&url, &partial, body, &NO_WAIT, &CancellationToken::new()).await;
+
+    assert!(matches!(outcome.unwrap(), HttpDownloadOutcome::Completed));
+    assert_eq!(fs::read(&partial).unwrap(), body);
+    assert_eq!(reconnects, 2);
+    let heads = server.await.unwrap();
+    assert!(heads[1].contains("range: bytes=4-"));
+    assert!(heads[2].contains("range: bytes=7-"));
+}
+
+#[tokio::test]
+async fn reconnecting_download_gives_up_and_keeps_what_it_has() {
+    let body = b"0123456789";
+    // After this the server is gone, like a connection that never comes back.
+    let (url, _server) = serve_in_turn(vec![interrupted(0, &body[..4], 10)]).await;
+    let dir = TempDir::new().unwrap();
+    let partial = dir.path().join("m.partial");
+
+    let (outcome, reconnects) =
+        run_reconnecting(&url, &partial, body, &NO_WAIT, &CancellationToken::new()).await;
+
+    assert!(outcome.is_err());
+    assert_eq!(reconnects, NO_WAIT.len());
+    assert_eq!(fs::read(&partial).unwrap(), &body[..4], "kept for later");
+}
+
+#[tokio::test]
+async fn reconnecting_download_fails_at_once_when_nothing_ever_arrived() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/file", listener.local_addr().unwrap());
+    drop(listener);
+    let dir = TempDir::new().unwrap();
+    let partial = dir.path().join("m.partial");
+    let hour = [Duration::from_secs(3600)];
+
+    let (outcome, reconnects) =
+        run_reconnecting(&url, &partial, b"abc", &hour, &CancellationToken::new()).await;
+    assert!(outcome.is_err());
+    assert_eq!(reconnects, 0);
+}
+
+#[tokio::test]
+async fn reconnecting_download_does_not_repeat_a_wrong_file() {
+    let (url, _server) = serve_in_turn(vec![interrupted(0, b"wrong bits", 10)]).await;
+    let dir = TempDir::new().unwrap();
+    let partial = dir.path().join("m.partial");
+
+    let (outcome, reconnects) = run_reconnecting(
+        &url,
+        &partial,
+        b"right bits",
+        &NO_WAIT,
+        &CancellationToken::new(),
+    )
+    .await;
+    assert!(outcome.unwrap_err().to_string().contains("corrupt"));
+    assert_eq!(reconnects, 0);
+    assert!(!partial.exists());
+}
+
+#[tokio::test]
+async fn cancel_works_while_waiting_to_reconnect() {
+    let body = b"0123456789";
+    let (url, _server) = serve_in_turn(vec![interrupted(0, &body[..4], 10)]).await;
+    let dir = TempDir::new().unwrap();
+    let partial = dir.path().join("m.partial");
+    let cancel = CancellationToken::new();
+    let trigger = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        trigger.cancel();
+    });
+
+    let started = Instant::now();
+    let hour = [Duration::from_secs(3600)];
+    let (outcome, _) = run_reconnecting(&url, &partial, body, &hour, &cancel).await;
+    assert!(matches!(outcome.unwrap(), HttpDownloadOutcome::Cancelled));
+    assert!(started.elapsed() < Duration::from_secs(30));
+    assert!(partial.exists());
+}

@@ -11,7 +11,7 @@
 mod prepared;
 
 use crate::bangla_transcription::CancellationContext;
-use crate::settings::AppSettings;
+use crate::settings::{AppSettings, RETIRED_GROQ_PROVIDER_ID};
 use log::debug;
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::{StatusCode, Url};
@@ -24,16 +24,12 @@ use std::time::{Duration, Instant};
 
 pub(crate) use prepared::PreparedRomanization;
 
-pub(crate) const GROQ_PROVIDER_ID: &str = "groq";
 pub(crate) const GEMINI_PROVIDER_ID: &str = "gemini";
 pub(crate) const OPENAI_PROVIDER_ID: &str = "openai";
 
 const ROMANIZATION_FIELD: &str = "romanized_text";
-const GROQ_BASE_URL: &str = "https://api.groq.com/openai/v1";
 const OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 const GEMINI_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta";
-const GROQ_GPT_OSS_20B_MODEL: &str = "openai/gpt-oss-20b";
-const GROQ_GPT_OSS_120B_MODEL: &str = "openai/gpt-oss-120b";
 const OPENAI_GPT_5_6_LUNA_MODEL: &str = "gpt-5.6-luna";
 const OPENAI_GPT_6_LUNA_MODEL: &str = "gpt-6-luna";
 
@@ -181,6 +177,8 @@ impl RomanizationAttempt {
 pub(crate) enum RomanizationError {
     Cancelled,
     MissingConfiguration,
+    /// The saved service is no longer offered, so the user has to choose again.
+    ServiceRetired,
     UnsupportedProvider,
     InvalidConfiguration,
     EmptyInput,
@@ -202,6 +200,7 @@ impl RomanizationError {
         match self {
             Self::Cancelled => "cancelled",
             Self::MissingConfiguration => "missing_configuration",
+            Self::ServiceRetired => "service_retired",
             Self::UnsupportedProvider => "unsupported_provider",
             Self::InvalidConfiguration => "invalid_configuration",
             Self::EmptyInput => "empty_input",
@@ -245,9 +244,10 @@ pub(crate) trait BanglaRomanizationProvider: Send + Sync {
 /// settings only, so a wrong key is still found after recording.
 pub(crate) fn check_romanization_setup(settings: &AppSettings) -> Result<(), RomanizationError> {
     match settings.bangla_romanization_provider_id.as_str() {
-        provider_id @ (GROQ_PROVIDER_ID | OPENAI_PROVIDER_ID | GEMINI_PROVIDER_ID) => {
+        provider_id @ (OPENAI_PROVIDER_ID | GEMINI_PROVIDER_ID) => {
             provider_settings(settings, provider_id).map(|_| ())
         }
+        RETIRED_GROQ_PROVIDER_ID => Err(RomanizationError::ServiceRetired),
         _ => Err(RomanizationError::UnsupportedProvider),
     }
 }
@@ -280,27 +280,17 @@ pub(crate) async fn romanize_bangla(
     };
 
     match settings.bangla_romanization_provider_id.as_str() {
-        GROQ_PROVIDER_ID => {
-            OpenAiCompatibleProvider {
-                provider_id: GROQ_PROVIDER_ID,
-                base_url: GROQ_BASE_URL,
-            }
-            .romanize(input, settings, prompt, cancellation)
-            .await
-        }
         OPENAI_PROVIDER_ID => {
-            OpenAiCompatibleProvider {
-                provider_id: OPENAI_PROVIDER_ID,
-                base_url: OPENAI_BASE_URL,
-            }
-            .romanize(input, settings, prompt, cancellation)
-            .await
+            OpenAiProvider
+                .romanize(input, settings, prompt, cancellation)
+                .await
         }
         GEMINI_PROVIDER_ID => {
             GeminiProvider
                 .romanize(input, settings, prompt, cancellation)
                 .await
         }
+        RETIRED_GROQ_PROVIDER_ID => RomanizationAttempt::failed(RomanizationError::ServiceRetired),
         _ => RomanizationAttempt::failed(RomanizationError::UnsupportedProvider),
     }
 }
@@ -323,12 +313,9 @@ async fn romanize_prepared(
     ))
 }
 
-struct OpenAiCompatibleProvider {
-    provider_id: &'static str,
-    base_url: &'static str,
-}
+struct OpenAiProvider;
 
-impl BanglaRomanizationProvider for OpenAiCompatibleProvider {
+impl BanglaRomanizationProvider for OpenAiProvider {
     fn romanize<'a>(
         &'a self,
         input: RomanizationInput,
@@ -337,11 +324,11 @@ impl BanglaRomanizationProvider for OpenAiCompatibleProvider {
         cancellation: CancellationContext,
     ) -> RomanizationFuture<'a> {
         Box::pin(async move {
-            let (api_key, model, timeout) = match provider_settings(settings, self.provider_id) {
+            let (api_key, model, timeout) = match provider_settings(settings, OPENAI_PROVIDER_ID) {
                 Ok(settings) => settings,
                 Err(error) => return RomanizationAttempt::failed(error),
             };
-            let url = match chat_completions_url(self.base_url) {
+            let url = match chat_completions_url(OPENAI_BASE_URL) {
                 Ok(url) => url,
                 Err(error) => return RomanizationAttempt::failed(error),
             };
@@ -349,8 +336,7 @@ impl BanglaRomanizationProvider for OpenAiCompatibleProvider {
                 Ok(client) => client,
                 Err(error) => return RomanizationAttempt::failed(error),
             };
-            let request =
-                openai_compatible_request(self.provider_id, model, prompt, &input.bangla_text);
+            let request = openai_request(model, prompt, &input.bangla_text);
             let mut diagnostics = RomanizationDiagnostics::default();
             let request_started_at = Instant::now();
 
@@ -358,7 +344,7 @@ impl BanglaRomanizationProvider for OpenAiCompatibleProvider {
                 Ok(response) => response,
                 Err(error) => {
                     let mapped = map_request_error(error);
-                    log_transport_failure(settings, self.provider_id, model, mapped);
+                    log_transport_failure(settings, OPENAI_PROVIDER_ID, model, mapped);
                     return RomanizationAttempt::new(Err(mapped), diagnostics);
                 }
             };
@@ -369,17 +355,17 @@ impl BanglaRomanizationProvider for OpenAiCompatibleProvider {
             }
             if !response.status().is_success() {
                 let error = map_status(response.status());
-                log_http_failure(settings, self.provider_id, model, &response, error);
+                log_http_failure(settings, OPENAI_PROVIDER_ID, model, &response, error);
                 return RomanizationAttempt::new(Err(error), diagnostics);
             }
             let body_started_at = Instant::now();
-            let response = match response.json::<OpenAiCompatibleResponse>().await {
+            let response = match response.json::<OpenAiResponse>().await {
                 Ok(response) => response,
                 Err(_) => {
                     diagnostics.response_body_ms = Some(duration_ms(body_started_at.elapsed()));
                     log_response_failure(
                         settings,
-                        self.provider_id,
+                        OPENAI_PROVIDER_ID,
                         model,
                         RomanizationError::MalformedResponse,
                     );
@@ -514,22 +500,17 @@ fn romanization_prompt() -> Result<&'static str, RomanizationError> {
     Ok(prompt)
 }
 
-fn openai_compatible_request(
-    provider_id: &str,
-    model: &str,
-    prompt: &str,
-    bangla_text: &str,
-) -> Value {
+fn openai_request(model: &str, prompt: &str, bangla_text: &str) -> Value {
     let mut request = json!({
         "model": model,
         "stream": false,
-        "response_format": openai_compatible_response_format(provider_id, model),
+        "response_format": { "type": "json_object" },
         "messages": [
             { "role": "system", "content": prompt },
             { "role": "user", "content": bangla_text }
         ]
     });
-    if provider_id == OPENAI_PROVIDER_ID && supports_no_reasoning(model) {
+    if supports_no_reasoning(model) {
         request["reasoning_effort"] = json!("none");
     }
     request
@@ -540,28 +521,6 @@ fn openai_compatible_request(
 /// Other models may reject the value, so they keep their own default.
 fn supports_no_reasoning(model: &str) -> bool {
     matches!(model, OPENAI_GPT_5_6_LUNA_MODEL | OPENAI_GPT_6_LUNA_MODEL)
-}
-
-/// Groq guarantees schema-conforming output for its GPT-OSS models. Other
-/// user-entered Groq models retain JSON-object mode, which remains safe because
-/// the shared prompt explicitly requires the object and its field.
-fn openai_compatible_response_format(provider_id: &str, model: &str) -> Value {
-    if provider_id == GROQ_PROVIDER_ID && is_groq_strict_schema_model(model) {
-        json!({
-            "type": "json_schema",
-            "json_schema": {
-                "name": "bangla_romanization",
-                "strict": true,
-                "schema": romanization_schema()
-            }
-        })
-    } else {
-        json!({ "type": "json_object" })
-    }
-}
-
-fn is_groq_strict_schema_model(model: &str) -> bool {
-    matches!(model, GROQ_GPT_OSS_20B_MODEL | GROQ_GPT_OSS_120B_MODEL)
 }
 
 fn gemini_request(prompt: &str, bangla_text: &str) -> Value {
@@ -606,7 +565,6 @@ fn log_http_failure(
     let request_id = response
         .headers()
         .get("x-request-id")
-        .or_else(|| response.headers().get("x-groq-request-id"))
         .and_then(|value| value.to_str().ok())
         .unwrap_or("unavailable");
     debug!(
@@ -767,7 +725,6 @@ fn response_request_id(response: &reqwest::Response) -> Option<String> {
     response
         .headers()
         .get("x-request-id")
-        .or_else(|| response.headers().get("x-groq-request-id"))
         .or_else(|| response.headers().get("x-goog-request-id"))
         .and_then(|value| value.to_str().ok())
         .filter(|value| !value.is_empty())
@@ -775,13 +732,13 @@ fn response_request_id(response: &reqwest::Response) -> Option<String> {
 }
 
 #[derive(Deserialize)]
-struct OpenAiCompatibleResponse {
+struct OpenAiResponse {
     choices: Vec<OpenAiChoice>,
-    usage: Option<OpenAiCompatibleUsage>,
+    usage: Option<OpenAiUsage>,
 }
 
 #[derive(Deserialize)]
-struct OpenAiCompatibleUsage {
+struct OpenAiUsage {
     prompt_tokens: Option<u64>,
     completion_tokens: Option<u64>,
     queue_time: Option<f64>,
@@ -856,7 +813,7 @@ mod tests {
     #[test]
     fn setup_check_uses_the_selected_provider() {
         let mut settings = get_default_settings();
-        for provider in [GROQ_PROVIDER_ID, GEMINI_PROVIDER_ID, OPENAI_PROVIDER_ID] {
+        for provider in [GEMINI_PROVIDER_ID, OPENAI_PROVIDER_ID] {
             settings.bangla_romanization_provider_id = provider.into();
             assert_eq!(
                 check_romanization_setup(&settings),
@@ -877,7 +834,7 @@ mod tests {
     #[test]
     fn default_configuration_is_provider_scoped() {
         let settings = get_default_settings();
-        for provider in [GROQ_PROVIDER_ID, GEMINI_PROVIDER_ID, OPENAI_PROVIDER_ID] {
+        for provider in [GEMINI_PROVIDER_ID, OPENAI_PROVIDER_ID] {
             assert!(settings.bangla_romanization_api_keys.contains_key(provider));
             assert!(settings.bangla_romanization_models.contains_key(provider));
         }
@@ -922,52 +879,60 @@ mod tests {
     #[test]
     fn every_provider_request_receives_the_same_shared_prompt() {
         let prompt = romanization_prompt().unwrap();
-        let groq = openai_compatible_request(
-            GROQ_PROVIDER_ID,
-            GROQ_GPT_OSS_120B_MODEL,
-            prompt,
-            "আমি ভালো আছি",
-        );
-        let openai =
-            openai_compatible_request(OPENAI_PROVIDER_ID, "example-model", prompt, "আমি ভালো আছি");
+        let openai = openai_request("example-model", prompt, "আমি ভালো আছি");
         let gemini = gemini_request(prompt, "আমি ভালো আছি");
 
-        assert_eq!(groq["messages"][0]["content"], prompt);
         assert_eq!(openai["messages"][0]["content"], prompt);
         assert_eq!(gemini["systemInstruction"]["parts"][0]["text"], prompt);
     }
 
     #[test]
     fn reasoning_is_off_only_for_openai_models_that_allow_it() {
-        let effort = |provider_id, model| {
-            openai_compatible_request(provider_id, model, "prompt", "আমি ভালো আছি")
+        let effort = |model| {
+            openai_request(model, "prompt", "আমি ভালো আছি")
                 .get("reasoning_effort")
                 .cloned()
         };
         for model in [OPENAI_GPT_5_6_LUNA_MODEL, OPENAI_GPT_6_LUNA_MODEL] {
-            assert_eq!(effort(OPENAI_PROVIDER_ID, model), Some(json!("none")));
+            assert_eq!(effort(model), Some(json!("none")));
         }
-        assert_eq!(effort(OPENAI_PROVIDER_ID, "example-model"), None);
-        assert_eq!(effort(GROQ_PROVIDER_ID, GROQ_GPT_OSS_120B_MODEL), None);
+        assert_eq!(effort("example-model"), None);
     }
 
+    /// Older versions could save Groq. It must ask for a new choice, even with
+    /// a key in place, and never reach the network.
     #[test]
-    fn gpt_oss_uses_strict_schema_while_custom_groq_models_keep_json_mode() {
-        let strict = openai_compatible_response_format(GROQ_PROVIDER_ID, GROQ_GPT_OSS_120B_MODEL);
-        assert_eq!(strict["type"], "json_schema");
-        assert_eq!(strict["json_schema"]["strict"], true);
-        assert_eq!(
-            strict["json_schema"]["schema"]["required"],
-            json!([ROMANIZATION_FIELD])
+    fn groq_is_retired_and_asks_for_a_new_choice() {
+        let mut settings = get_default_settings();
+        settings.bangla_romanization_provider_id = RETIRED_GROQ_PROVIDER_ID.into();
+        settings
+            .bangla_romanization_api_keys
+            .insert(RETIRED_GROQ_PROVIDER_ID.into(), "test-key".into());
+        settings.bangla_romanization_models.insert(
+            RETIRED_GROQ_PROVIDER_ID.into(),
+            "openai/gpt-oss-120b".into(),
         );
 
-        let fallback = openai_compatible_response_format(GROQ_PROVIDER_ID, "custom-groq-model");
-        assert_eq!(fallback, json!({ "type": "json_object" }));
+        assert_eq!(
+            check_romanization_setup(&settings),
+            Err(RomanizationError::ServiceRetired)
+        );
+        let attempt = tauri::async_runtime::block_on(romanize_bangla(
+            RomanizationInput::new("আমি ভালো আছি".into()).unwrap(),
+            &settings,
+            CancellationContext::new(|| false),
+            None,
+        ));
+        assert_eq!(
+            attempt.result.unwrap_err(),
+            RomanizationError::ServiceRetired
+        );
+        assert_eq!(attempt.diagnostics, RomanizationDiagnostics::default());
     }
 
     #[test]
     fn provider_usage_metadata_is_parsed_without_response_content() {
-        let groq: OpenAiCompatibleResponse = serde_json::from_value(json!({
+        let openai: OpenAiResponse = serde_json::from_value(json!({
             "choices": [{ "message": { "content": "{}" } }],
             "usage": {
                 "prompt_tokens": 120,
@@ -979,7 +944,7 @@ mod tests {
             }
         }))
         .unwrap();
-        let usage = groq.usage.unwrap();
+        let usage = openai.usage.unwrap();
         assert_eq!(usage.prompt_tokens, Some(120));
         assert_eq!(seconds_ms(usage.queue_time), Some(12));
         assert_eq!(seconds_ms(usage.total_time), Some(237));

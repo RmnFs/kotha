@@ -7,6 +7,7 @@ use std::fmt;
 use tauri::AppHandle;
 use tauri_plugin_store::StoreExt;
 
+use crate::bangla_local::BanglaLocalModel;
 use crate::transcription_mode::{
     TRANSCRIBE_BANGLA_ROMANIZED_BINDING_ID, TRANSCRIBE_BINDING_ID,
     TRANSCRIBE_WITH_POST_PROCESS_BINDING_ID,
@@ -308,6 +309,21 @@ pub enum OrtAcceleratorSetting {
 
 pub const DEEPGRAM_BANGLA_STT_PROVIDER_ID: &str = "deepgram";
 pub const OPENAI_BANGLA_STT_PROVIDER_ID: &str = "openai";
+/// Wrote English letters for Bangla in older versions. Groq is still available
+/// for English post-processing.
+pub const RETIRED_GROQ_PROVIDER_ID: &str = "groq";
+
+/// Where the Bangla shortcut turns speech into text.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum BanglaEngine {
+    /// The user has not set up Bangla yet.
+    NotSet,
+    /// `bangla_local_model`, without the internet.
+    OnDevice,
+    /// The service in `bangla_stt_provider_id`.
+    Online,
+}
 
 /// Transport used by the dedicated Bangla cloud-transcription route.
 /// Batch remains the default so existing users keep the current privacy
@@ -487,6 +503,15 @@ pub struct AppSettings {
     pub post_process_prompts: Vec<LLMPrompt>,
     #[serde(default)]
     pub post_process_selected_prompt_id: Option<String>,
+    /// The only setting that decides whether Bangla audio leaves this device.
+    #[serde(default = "bangla_engine_before_on_device")]
+    pub bangla_engine: BanglaEngine,
+    #[serde(default)]
+    pub bangla_local_model: BanglaLocalModel,
+    /// A model being downloaded that Bangla switches to when it is ready. Kept
+    /// here so the download continues after a restart.
+    #[serde(default)]
+    pub bangla_pending_model: Option<BanglaLocalModel>,
     /// Cloud STT configuration for the Bangla shortcut. It is intentionally
     /// separate from local model and English post-processing settings.
     #[serde(default = "default_bangla_stt_provider_id")]
@@ -673,8 +698,15 @@ fn default_post_process_enabled() -> bool {
     false
 }
 
+/// For stores saved before Bangla could run on this device, when it was always
+/// online. New installs start with `NotSet`.
+fn bangla_engine_before_on_device() -> BanglaEngine {
+    BanglaEngine::Online
+}
+
+/// OpenAI, because its one key covers both steps.
 fn default_bangla_stt_provider_id() -> String {
-    "deepgram".to_string()
+    OPENAI_BANGLA_STT_PROVIDER_ID.to_string()
 }
 
 fn default_bangla_stt_endpoint() -> String {
@@ -693,7 +725,7 @@ fn default_bangla_stt_models() -> HashMap<String, String> {
 }
 
 fn default_bangla_romanization_provider_id() -> String {
-    "gemini".to_string()
+    "openai".to_string()
 }
 
 /// Keep the current product behavior for fresh installs and stores created
@@ -705,7 +737,6 @@ fn default_bangla_romanization_enabled() -> bool {
 
 fn default_bangla_romanization_api_keys() -> SecretMap {
     SecretMap(HashMap::from([
-        ("groq".to_string(), String::new()),
         ("gemini".to_string(), String::new()),
         ("openai".to_string(), String::new()),
     ]))
@@ -713,7 +744,6 @@ fn default_bangla_romanization_api_keys() -> SecretMap {
 
 fn default_bangla_romanization_models() -> HashMap<String, String> {
     HashMap::from([
-        ("groq".to_string(), "openai/gpt-oss-120b".to_string()),
         ("gemini".to_string(), "gemini-3.1-flash-lite".to_string()),
         ("openai".to_string(), "gpt-5.6-luna".to_string()),
     ])
@@ -964,9 +994,11 @@ fn ensure_bangla_romanization_defaults(settings: &mut AppSettings) -> bool {
             changed = true;
         }
     }
+    // Groq is no longer offered, but it stays saved so the user is asked to
+    // choose again instead of being moved to another service.
     if !matches!(
         settings.bangla_romanization_provider_id.as_str(),
-        "groq" | "gemini" | "openai"
+        RETIRED_GROQ_PROVIDER_ID | "gemini" | "openai"
     ) {
         settings.bangla_romanization_provider_id = default_bangla_romanization_provider_id();
         changed = true;
@@ -1092,6 +1124,9 @@ pub fn get_default_settings() -> AppSettings {
         post_process_models: default_post_process_models(),
         post_process_prompts: default_post_process_prompts(),
         post_process_selected_prompt_id: None,
+        bangla_engine: BanglaEngine::NotSet,
+        bangla_local_model: BanglaLocalModel::default(),
+        bangla_pending_model: None,
         bangla_stt_provider_id: default_bangla_stt_provider_id(),
         bangla_stt_endpoint: default_bangla_stt_endpoint(),
         bangla_stt_api_keys: default_bangla_stt_api_keys(),
@@ -1313,6 +1348,21 @@ fn apply_settings_migrations(
         updated = true;
     }
 
+    // Before Bangla could run on this device it was always online, so existing
+    // users stay online. Someone who never finished setup has not chosen yet
+    // and will be asked.
+    if settings_value.get("bangla_engine").is_none() {
+        let engine = if settings.onboarding_completed {
+            BanglaEngine::Online
+        } else {
+            BanglaEngine::NotSet
+        };
+        if settings.bangla_engine != engine {
+            settings.bangla_engine = engine;
+            updated = true;
+        }
+    }
+
     let stored_schema_version = settings_value
         .get("settings_schema_version")
         .and_then(|v| v.as_u64())
@@ -1411,7 +1461,9 @@ mod tests {
     #[test]
     fn default_settings_keep_bangla_cloud_stt_separate_from_local_model_settings() {
         let settings = get_default_settings();
-        assert_eq!(settings.bangla_stt_provider_id, "deepgram");
+        // One OpenAI key covers both steps for a new user.
+        assert_eq!(settings.bangla_stt_provider_id, "openai");
+        assert_eq!(settings.bangla_romanization_provider_id, "openai");
         assert_eq!(
             settings.bangla_stt_endpoint,
             "https://api.deepgram.com/v1/listen"
@@ -1466,6 +1518,7 @@ mod tests {
     #[test]
     fn only_deepgram_streams_and_its_choice_is_kept() {
         let mut settings = get_default_settings();
+        settings.bangla_stt_provider_id = DEEPGRAM_BANGLA_STT_PROVIDER_ID.to_string();
         settings.bangla_stt_mode = BanglaSttMode::Streaming;
         assert!(settings.uses_bangla_streaming());
 
@@ -1489,6 +1542,7 @@ mod tests {
     #[test]
     fn older_stores_get_the_openai_transcription_model_and_stay_on_deepgram() {
         let mut settings = get_default_settings();
+        settings.bangla_stt_provider_id = DEEPGRAM_BANGLA_STT_PROVIDER_ID.to_string();
         settings.bangla_stt_models =
             HashMap::from([("deepgram".to_string(), "my-model".to_string())]);
 
@@ -1500,43 +1554,122 @@ mod tests {
     }
 
     #[test]
-    fn romanization_defaults_add_all_provider_credentials_without_overwriting_values() {
+    fn romanization_defaults_add_missing_providers_without_overwriting_values() {
         let mut settings = get_default_settings();
-        settings.bangla_romanization_api_keys.remove("groq");
-        settings.bangla_romanization_models.remove("groq");
+        settings.bangla_romanization_api_keys.remove("openai");
+        settings.bangla_romanization_models.remove("openai");
         settings
             .bangla_romanization_api_keys
             .insert("gemini".to_string(), "user-key".to_string());
+        settings
+            .bangla_romanization_models
+            .insert("gemini".to_string(), "custom-model".to_string());
 
         assert!(ensure_bangla_romanization_defaults(&mut settings));
-        assert!(settings.bangla_romanization_api_keys.contains_key("groq"));
-        assert!(settings.bangla_romanization_models.contains_key("groq"));
-        assert_eq!(settings.bangla_romanization_api_keys["gemini"], "user-key");
-        assert_eq!(
-            settings.bangla_romanization_models["gemini"],
-            "gemini-3.1-flash-lite"
-        );
+        assert!(settings.bangla_romanization_api_keys["openai"].is_empty());
         assert_eq!(
             settings.bangla_romanization_models["openai"],
             "gpt-5.6-luna"
         );
+        assert_eq!(settings.bangla_romanization_api_keys["gemini"], "user-key");
         assert_eq!(
-            settings.bangla_romanization_models["groq"],
-            "openai/gpt-oss-120b"
+            settings.bangla_romanization_models["gemini"],
+            "custom-model"
         );
+        assert!(!ensure_bangla_romanization_defaults(&mut settings));
+    }
+
+    /// Older versions of Kotha can still be installed next to this one and read
+    /// the same store, so nothing about Groq may be rewritten or removed.
+    #[test]
+    fn a_saved_groq_choice_and_key_are_left_alone() {
+        let stored = serde_json::json!({
+            "onboarding_completed": true,
+            "bangla_romanization_provider_id": "groq",
+            "bangla_romanization_api_keys": { "groq": "user-key", "gemini": "", "openai": "" },
+            "bangla_romanization_models": {
+                "groq": "openai/gpt-oss-120b",
+                "gemini": "gemini-3.1-flash-lite",
+                "openai": "gpt-5.6-luna"
+            }
+        });
+        let mut settings: AppSettings = serde_json::from_value(stored).unwrap();
+        assert!(!ensure_bangla_romanization_defaults(&mut settings));
+        assert_eq!(settings.bangla_romanization_provider_id, "groq");
+        assert_eq!(settings.bangla_romanization_api_keys["groq"], "user-key");
+
+        // New installs never see it.
+        let fresh = get_default_settings();
+        assert!(!fresh.bangla_romanization_api_keys.contains_key("groq"));
+        assert!(!fresh.bangla_romanization_models.contains_key("groq"));
+        // English post-processing still offers it.
+        assert!(fresh.post_process_provider("groq").is_some());
+    }
+
+    fn migrated(stored: serde_json::Value) -> AppSettings {
+        let mut settings: AppSettings = serde_json::from_value(stored.clone()).unwrap();
+        apply_settings_migrations(&mut settings, &stored);
+        settings
     }
 
     #[test]
-    fn romanization_defaults_do_not_overwrite_custom_models() {
-        let mut custom_model = get_default_settings();
-        custom_model
-            .bangla_romanization_models
-            .insert("groq".to_string(), "custom-groq-model".to_string());
-        assert!(!ensure_bangla_romanization_defaults(&mut custom_model));
-        assert_eq!(
-            custom_model.bangla_romanization_models["groq"],
-            "custom-groq-model"
-        );
+    fn existing_users_stay_online_with_their_saved_services() {
+        let settings = migrated(serde_json::json!({
+            "onboarding_completed": true,
+            "bangla_stt_provider_id": "deepgram",
+            "bangla_romanization_provider_id": "gemini",
+            "bangla_romanization_enabled": false
+        }));
+        assert_eq!(settings.bangla_engine, BanglaEngine::Online);
+        assert_eq!(settings.bangla_stt_provider_id, "deepgram");
+        assert_eq!(settings.bangla_romanization_provider_id, "gemini");
+        assert!(!settings.bangla_romanization_enabled);
+        assert_eq!(settings.bangla_pending_model, None);
+    }
+
+    #[test]
+    fn new_users_are_asked_where_bangla_runs() {
+        assert_eq!(get_default_settings().bangla_engine, BanglaEngine::NotSet);
+        // An older version was opened once, but setup was never finished.
+        let unfinished = migrated(serde_json::json!({ "onboarding_completed": false }));
+        assert_eq!(unfinished.bangla_engine, BanglaEngine::NotSet);
+    }
+
+    #[test]
+    fn a_chosen_engine_survives_loading() {
+        for engine in ["not_set", "on_device", "online"] {
+            let settings = migrated(serde_json::json!({
+                "onboarding_completed": true,
+                "bangla_engine": engine,
+                "bangla_local_model": "sravaani",
+                "bangla_pending_model": "flex_full"
+            }));
+            assert_eq!(
+                serde_json::to_value(settings.bangla_engine).unwrap(),
+                engine
+            );
+            assert_eq!(settings.bangla_local_model, BanglaLocalModel::Sravaani);
+            assert_eq!(
+                settings.bangla_pending_model,
+                Some(BanglaLocalModel::FlexFull)
+            );
+        }
+    }
+
+    /// One broken field rebuilds the store from the defaults, which would
+    /// otherwise turn an existing online user into one who never set up Bangla.
+    #[test]
+    fn salvaging_an_older_store_keeps_bangla_online() {
+        let stored = serde_json::json!({
+            "onboarding_completed": true,
+            "sound_theme": "from-another-version",
+            "bangla_stt_provider_id": "deepgram"
+        });
+        assert!(serde_json::from_value::<AppSettings>(stored.clone()).is_err());
+        let mut settings = salvage_settings(&stored);
+        apply_settings_migrations(&mut settings, &stored);
+        assert_eq!(settings.bangla_engine, BanglaEngine::Online);
+        assert_eq!(settings.bangla_stt_provider_id, "deepgram");
     }
 
     #[test]

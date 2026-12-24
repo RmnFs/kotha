@@ -92,6 +92,7 @@ impl CancellationContext {
     }
 }
 
+/// Why Bangla speech could not be turned into text, online or on this device.
 /// Errors deliberately distinguish user-actionable failure classes while
 /// keeping provider response bodies and endpoint URLs out of logs and UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,6 +110,17 @@ pub(crate) enum BanglaSttError {
     Provider,
     MalformedResponse,
     EmptyTranscript,
+    /// The user has not chosen where Bangla runs.
+    NotSetUp,
+    /// The chosen on-device model is not downloaded.
+    LocalModelMissing,
+    LocalModelDownloading {
+        percentage: u8,
+    },
+    /// The on-device model is there but could not be opened.
+    LocalModelLoad,
+    /// The on-device model failed while transcribing.
+    LocalEngine,
 }
 
 impl BanglaSttError {
@@ -129,6 +141,11 @@ impl BanglaSttError {
             Self::Provider => "provider",
             Self::MalformedResponse => "malformed_response",
             Self::EmptyTranscript => "empty_transcript",
+            Self::NotSetUp => "not_set_up",
+            Self::LocalModelMissing => "local_model_missing",
+            Self::LocalModelDownloading { .. } => "local_model_downloading",
+            Self::LocalModelLoad => "local_model_load",
+            Self::LocalEngine => "local_engine",
         }
     }
 }
@@ -259,6 +276,7 @@ mod tests {
 
         for mode in [BanglaSttMode::Batch, BanglaSttMode::Streaming] {
             let mut settings = get_default_settings();
+            settings.bangla_stt_provider_id = DEEPGRAM_BANGLA_STT_PROVIDER_ID.into();
             settings.bangla_stt_mode = mode;
             assert_eq!(
                 check_bangla_stt_setup(&settings),

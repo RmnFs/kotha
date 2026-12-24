@@ -25,6 +25,19 @@ const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// loop and mirror fallback take over instead of hanging forever.
 pub(super) const DOWNLOAD_STALL_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// Seconds to wait before each new attempt when a reconnecting download loses
+/// its connection. Downloading anything at all starts the list again, so a
+/// download only gives up after about two minutes without internet.
+const RECONNECT_DELAYS: [Duration; 7] = [
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+    Duration::from_secs(8),
+    Duration::from_secs(16),
+    Duration::from_secs(30),
+    Duration::from_secs(30),
+    Duration::from_secs(30),
+];
+
 /// Start offset of a `Content-Range: bytes <start>-<end>/<total>` header.
 fn content_range_start(value: &str) -> Option<u64> {
     let range = value.trim().strip_prefix("bytes")?.trim_start();
@@ -46,6 +59,15 @@ enum HttpDownloadEvent<'a> {
     Progress(&'a DownloadProgress),
     VerificationStarted,
     VerificationCompleted,
+    /// The connection was lost and the download will continue by itself.
+    Reconnecting,
+}
+
+/// The exact bytes a download must end up with, where they are known.
+#[derive(Clone, Copy, Default)]
+pub(super) struct ExpectedFile<'a> {
+    pub size: Option<u64>,
+    pub sha256: Option<&'a str>,
 }
 
 impl ModelManager {
@@ -120,24 +142,25 @@ impl ModelManager {
     }
 
     /// [`Self::download_http_resumable_with_events`] wired to the Tauri event
-    /// bus — the production entry point.
+    /// bus — the production entry point. With `reconnect`, a lost connection is
+    /// retried for a while instead of failing at once.
     pub(super) async fn download_http_resumable(
         &self,
         model_id: &str,
         url: &str,
         partial_path: &Path,
-        expected_size: Option<u64>,
-        expected_sha256: Option<&str>,
+        expected: ExpectedFile<'_>,
+        reconnect: bool,
         cancel_token: &CancellationToken,
     ) -> Result<HttpDownloadOutcome> {
         let app_handle = self.app_handle.clone();
         let id = model_id.to_string();
-        Self::download_http_resumable_with_events(
+        Self::download_with_reconnect(
             model_id,
             url,
             partial_path,
-            expected_size,
-            expected_sha256,
+            expected,
+            if reconnect { &RECONNECT_DELAYS } else { &[] },
             cancel_token,
             &move |event| {
                 let _ = match event {
@@ -150,10 +173,67 @@ impl ModelManager {
                     HttpDownloadEvent::VerificationCompleted => {
                         app_handle.emit("model-verification-completed", &id)
                     }
+                    HttpDownloadEvent::Reconnecting => {
+                        app_handle.emit("model-download-reconnecting", &id)
+                    }
                 };
             },
         )
         .await
+    }
+
+    /// Runs the download again after each of `delays` while the connection
+    /// keeps failing. Every attempt continues from the partial file.
+    async fn download_with_reconnect(
+        model_id: &str,
+        url: &str,
+        partial_path: &Path,
+        expected: ExpectedFile<'_>,
+        delays: &[Duration],
+        cancel_token: &CancellationToken,
+        emit: &(dyn Fn(HttpDownloadEvent<'_>) + Send + Sync),
+    ) -> Result<HttpDownloadOutcome> {
+        let partial_size = || partial_path.metadata().map(|m| m.len()).unwrap_or(0);
+        let mut failures = 0;
+        loop {
+            let size_before = partial_size();
+            let error = match Self::download_http_resumable_with_events(
+                model_id,
+                url,
+                partial_path,
+                expected.size,
+                expected.sha256,
+                cancel_token,
+                emit,
+            )
+            .await
+            {
+                Ok(outcome) => return Ok(outcome),
+                Err(error) => error,
+            };
+
+            if partial_size() > size_before {
+                failures = 0;
+            }
+            // Without a partial, either nothing ever arrived or the file was
+            // wrong and has been deleted. A disk error will not fix itself.
+            let can_continue = partial_size() > 0 && !error.is::<std::io::Error>();
+            let Some(delay) = delays.get(failures).filter(|_| can_continue) else {
+                return Err(error);
+            };
+            failures += 1;
+            warn!(
+                "Download of {} was interrupted: {}; continuing in {}s",
+                model_id,
+                error,
+                delay.as_secs()
+            );
+            emit(HttpDownloadEvent::Reconnecting);
+            tokio::select! {
+                _ = tokio::time::sleep(*delay) => {}
+                _ = cancel_token.cancelled() => return Ok(HttpDownloadOutcome::Cancelled),
+            }
+        }
     }
 
     /// The one resumable HTTP downloader, shared by the mirror fallback and

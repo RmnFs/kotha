@@ -529,6 +529,8 @@ pub enum OverlayNoticeKind {
 struct OverlayNoticeEvent {
     kind: OverlayNoticeKind,
     message_key: &'static str,
+    /// Fills `{{percentage}}` in the message, for a running download.
+    percentage: Option<u8>,
 }
 
 /// Show a one-line notice in the compact overlay, then hide it after
@@ -538,6 +540,7 @@ pub fn show_overlay_notice(
     app_handle: &AppHandle,
     kind: OverlayNoticeKind,
     message_key: &'static str,
+    percentage: Option<u8>,
     duration: std::time::Duration,
 ) {
     let settings = settings::get_settings(app_handle);
@@ -548,7 +551,7 @@ pub fn show_overlay_notice(
         return;
     }
 
-    let generation = emit_overlay_notice(app_handle, kind, message_key);
+    let generation = emit_overlay_notice(app_handle, kind, message_key, percentage);
     let handle = app_handle.clone();
     std::thread::spawn(move || {
         std::thread::sleep(duration);
@@ -573,7 +576,7 @@ pub fn show_notice_then_recording_overlay(
         return;
     }
 
-    let generation = emit_overlay_notice(app_handle, kind, message_key);
+    let generation = emit_overlay_notice(app_handle, kind, message_key, None);
     let handle = app_handle.clone();
     std::thread::spawn(move || {
         std::thread::sleep(duration);
@@ -600,13 +603,21 @@ fn emit_overlay_notice(
     app_handle: &AppHandle,
     kind: OverlayNoticeKind,
     message_key: &'static str,
+    percentage: Option<u8>,
 ) -> u64 {
     let generation = OVERLAY_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     let handle = app_handle.clone();
     let _ = app_handle.run_on_main_thread(move || {
         show_overlay_state_on_main(&handle, "notice");
         if let Some(overlay_window) = handle.get_webview_window("recording_overlay") {
-            let _ = overlay_window.emit("overlay-notice", OverlayNoticeEvent { kind, message_key });
+            let _ = overlay_window.emit(
+                "overlay-notice",
+                OverlayNoticeEvent {
+                    kind,
+                    message_key,
+                    percentage,
+                },
+            );
         }
     });
     generation

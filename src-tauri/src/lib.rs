@@ -5,8 +5,10 @@ mod audio_feedback;
 pub mod audio_toolkit;
 mod autostart;
 mod bangla_diagnostics;
+mod bangla_local;
 mod bangla_notice;
 mod bangla_romanization;
+mod bangla_route;
 mod bangla_transcription;
 mod catalog;
 pub mod cli;
@@ -35,6 +37,7 @@ pub use cli::CliArgs;
 use specta_typescript::{BigIntExportBehavior, Typescript};
 use tauri_specta::{collect_commands, collect_events, Builder};
 
+use bangla_local::BanglaLocalEngine;
 use bangla_transcription::BanglaStreamingManager;
 use env_filter::Builder as EnvFilterBuilder;
 use managers::audio::AudioRecordingManager;
@@ -191,6 +194,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     app_handle.manage(model_manager.clone());
     app_handle.manage(transcription_manager.clone());
     app_handle.manage(bangla_streaming_manager);
+    app_handle.manage(BanglaLocalEngine::new(app_handle));
     app_handle.manage(history_manager.clone());
     app_handle.manage(tray::CurrentTrayIconState::new());
 
@@ -280,6 +284,13 @@ fn initialize_core_logic(app_handle: &AppHandle) {
             }
             "unload_model" => {
                 let transcription_manager = app.state::<Arc<TranscriptionManager>>();
+                let bangla_engine = app.state::<Arc<BanglaLocalEngine>>();
+                if bangla_engine.is_loaded() {
+                    bangla_engine.unload_in_background();
+                    if !transcription_manager.is_model_loaded() {
+                        return;
+                    }
+                }
                 if !transcription_manager.is_model_loaded() {
                     log::warn!("No model is currently loaded.");
                     return;
@@ -331,6 +342,17 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     if !settings.show_tray_icon {
         tray::set_tray_visibility(app_handle, false);
     }
+
+    // Someone who used Groq for English letters has to choose again. Say so now
+    // rather than at their next recording.
+    if bangla_route::BanglaRoute::chosen(&settings).is_ok_and(|route| {
+        route.check_romanization(&settings)
+            == Err(bangla_romanization::RomanizationError::ServiceRetired)
+    }) {
+        tray::set_bangla_setup_warning(app_handle, true);
+    }
+
+    bangla_local::resume_pending_download(app_handle);
 
     // Refresh tray menu when model state changes
     let app_handle_for_listener = app_handle.clone();
@@ -389,6 +411,51 @@ mod headless_guard_tests {
     fn converts_worker_panics_to_runtime_failures() {
         assert_eq!(run_headless_guarded(|| panic!("simulated failure")), 1);
     }
+}
+
+/// `--transcribe-file` with an on-device Bangla model, through the same engine
+/// the Bangla shortcut uses.
+fn run_headless_bangla(
+    app: &AppHandle,
+    args: &CliArgs,
+    model: bangla_local::BanglaLocalModel,
+    samples: Vec<f32>,
+) -> i32 {
+    let script = if args.english_letters {
+        bangla_local::BanglaScript::EnglishLetters
+    } else {
+        bangla_local::BanglaScript::Bangla
+    };
+    let engine = app.state::<Arc<BanglaLocalEngine>>();
+    let cancel = transcribe_cpp::CancelToken::new();
+    let audio_secs = samples.len() as f64 / 16_000.0;
+    let mut times_ms: Vec<u64> = Vec::new();
+    let mut text = String::new();
+    for _ in 0..args.repeat.unwrap_or(1).max(1) {
+        let started = std::time::Instant::now();
+        match engine.transcribe(model, script, &samples, &cancel) {
+            Ok(transcript) => text = transcript.text,
+            Err(error) => {
+                eprintln!("error: {}", error.event_code());
+                return 1;
+            }
+        }
+        times_ms.push(started.elapsed().as_millis() as u64);
+    }
+    if args.json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "model": model.id(),
+                "audio_secs": audio_secs,
+                "times_ms": times_ms,
+                "text": text,
+            })
+        );
+    } else {
+        println!("{text}");
+    }
+    0
 }
 
 /// Headless one-shot transcription for the `--transcribe-file` / `--list-devices`
@@ -502,6 +569,10 @@ fn run_headless_transcription(app: &AppHandle, args: &CliArgs) -> i32 {
     if model_id.is_empty() {
         eprintln!("error: no model selected (pass --model or pick one in the app)");
         return 2;
+    }
+
+    if let Some(model) = bangla_local::BanglaLocalModel::from_id(&model_id) {
+        return run_headless_bangla(app, args, model, samples);
     }
 
     // --device-index hard-selects a compute device by its --list-devices registry
@@ -709,6 +780,12 @@ pub fn run(cli_args: CliArgs) {
             commands::models::get_transcription_model_status,
             commands::models::is_model_loading,
             commands::models::rescan_local_models,
+            commands::bangla_local::get_bangla_models,
+            commands::bangla_local::download_bangla_model,
+            commands::bangla_local::cancel_bangla_download,
+            commands::bangla_local::delete_bangla_model,
+            commands::bangla_local::use_bangla_model,
+            commands::bangla_local::use_bangla_online,
             commands::audio::update_microphone_mode,
             commands::audio::get_microphone_mode,
             commands::audio::get_windows_microphone_permission_status,
@@ -872,6 +949,7 @@ pub fn run(cli_args: CliArgs) {
                 );
                 app_handle.manage(model_manager);
                 app_handle.manage(transcription_manager);
+                app_handle.manage(BanglaLocalEngine::new(&app_handle));
                 managers::transcription::init_transcribe_backend();
                 managers::transcription::apply_accelerator_settings(&app_handle);
 
@@ -884,6 +962,9 @@ pub fn run(cli_args: CliArgs) {
                     // are still alive at C++ static-destructor time.
                     if let Some(tm) = handle.try_state::<Arc<TranscriptionManager>>() {
                         let _ = tm.unload_model();
+                    }
+                    if let Some(engine) = handle.try_state::<Arc<BanglaLocalEngine>>() {
+                        engine.shut_down();
                     }
                     // process::exit (not app.exit, which exits 0 regardless) so the
                     // exit code propagates to the shell for CI gating. Flush first
@@ -1025,6 +1106,9 @@ pub fn run(cli_args: CliArgs) {
             tauri::RunEvent::Exit => {
                 if let Some(tm) = app.try_state::<Arc<TranscriptionManager>>() {
                     let _ = tm.unload_model();
+                }
+                if let Some(engine) = app.try_state::<Arc<BanglaLocalEngine>>() {
+                    engine.shut_down();
                 }
             }
             _ => {}

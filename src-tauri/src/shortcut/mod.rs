@@ -1204,7 +1204,7 @@ pub fn change_bangla_romanization_provider_setting(
     app: AppHandle,
     provider_id: String,
 ) -> Result<(), String> {
-    if !matches!(provider_id.as_str(), "groq" | "gemini" | "openai") {
+    if !matches!(provider_id.as_str(), "gemini" | "openai") {
         return Err("Unsupported Bangla Romanization provider".to_string());
     }
     let mut settings = settings::get_settings(&app);
@@ -1223,7 +1223,7 @@ pub fn change_bangla_romanization_api_key_setting(
     provider_id: String,
     api_key: String,
 ) -> Result<(), String> {
-    if !matches!(provider_id.as_str(), "groq" | "gemini" | "openai") {
+    if !matches!(provider_id.as_str(), "gemini" | "openai") {
         return Err("Unsupported Bangla Romanization provider".to_string());
     }
     let mut settings = settings::get_settings(&app);
@@ -1242,7 +1242,7 @@ pub fn change_bangla_romanization_model_setting(
     provider_id: String,
     model: String,
 ) -> Result<(), String> {
-    if !matches!(provider_id.as_str(), "groq" | "gemini" | "openai") {
+    if !matches!(provider_id.as_str(), "gemini" | "openai") {
         return Err("Unsupported Bangla Romanization provider".to_string());
     }
     let model = model.trim();
@@ -1569,6 +1569,8 @@ fn save_accelerator_and_reload_next_use(app: &AppHandle, s: settings::AppSetting
 
     let tm = app.state::<std::sync::Arc<crate::managers::transcription::TranscriptionManager>>();
     tm.reload_model_on_next_use();
+    app.state::<std::sync::Arc<crate::bangla_local::BanglaLocalEngine>>()
+        .reload_on_next_use();
 }
 
 #[tauri::command]

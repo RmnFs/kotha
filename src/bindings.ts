@@ -836,6 +836,46 @@ async rescanLocalModels() : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
+async getBanglaModels() : Promise<BanglaModelInfo[]> {
+    return await TAURI_INVOKE("get_bangla_models");
+},
+/**
+ * Start downloading a model and return at once. Bangla switches to it when it
+ * is ready.
+ */
+async downloadBanglaModel(model: BanglaLocalModel) : Promise<void> {
+    await TAURI_INVOKE("download_bangla_model", { model });
+},
+async cancelBanglaDownload(model: BanglaLocalModel) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cancel_bangla_download", { model }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async deleteBanglaModel(model: BanglaLocalModel) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("delete_bangla_model", { model }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Run Bangla on this device with a model that is already downloaded.
+ */
+async useBanglaModel(model: BanglaLocalModel) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("use_bangla_model", { model }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async useBanglaOnline() : Promise<void> {
+    await TAURI_INVOKE("use_bangla_online");
+},
 async updateMicrophoneMode(alwaysOn: boolean) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("update_microphone_mode", { alwaysOn }) };
@@ -1096,6 +1136,15 @@ whats_new_last_seen_version?: string; selected_model?: string; onboarding_comple
  */
 selected_channel?: number | null; clamshell_microphone?: string | null; selected_output_device?: string | null; translate_to_english?: boolean; selected_language?: string; overlay_position?: OverlayPosition; debug_mode?: boolean; log_level?: LogLevel; custom_words?: string[]; model_unload_timeout?: ModelUnloadTimeout; word_correction_threshold?: number; history_limit?: number; recording_retention_period?: RecordingRetentionPeriod; paste_method?: PasteMethod; clipboard_handling?: ClipboardHandling; auto_submit?: boolean; auto_submit_key?: AutoSubmitKey; post_process_enabled?: boolean; post_process_provider_id?: string; post_process_providers?: PostProcessProvider[]; post_process_api_keys?: SecretMap; post_process_models?: Partial<{ [key in string]: string }>; post_process_prompts?: LLMPrompt[]; post_process_selected_prompt_id?: string | null; 
 /**
+ * The only setting that decides whether Bangla audio leaves this device.
+ */
+bangla_engine?: BanglaEngine; bangla_local_model?: BanglaLocalModel; 
+/**
+ * A model being downloaded that Bangla switches to when it is ready. Kept
+ * here so the download continues after a restart.
+ */
+bangla_pending_model?: BanglaLocalModel | null; 
+/**
  * Cloud STT configuration for the Bangla shortcut. It is intentionally
  * separate from local model and English post-processing settings.
  */
@@ -1130,6 +1179,47 @@ export type BanglaDiagnostic = { outcome: string; outcome_category: BanglaDiagno
  */
 export type BanglaDiagnosticEvent = { diagnostic: BanglaDiagnostic | null }
 export type BanglaDiagnosticOutcomeCategory = "romanized" | "raw_bangla" | "romanization_fallback" | "cancelled" | "failed"
+/**
+ * Where the Bangla shortcut turns speech into text.
+ */
+export type BanglaEngine = 
+/**
+ * The user has not set up Bangla yet.
+ */
+"not_set" | 
+/**
+ * `bangla_local_model`, without the internet.
+ */
+"on_device" | 
+/**
+ * The service in `bangla_stt_provider_id`.
+ */
+"online"
+export type BanglaLocalModel = 
+/**
+ * Recommended: writes both scripts by itself.
+ */
+"flex_small" | 
+/**
+ * The same model, less compressed.
+ */
+"flex_full" | 
+/**
+ * Fastest. Writes Bangla script only, and may miss words.
+ */
+"sravaani"
+/**
+ * One on-device model as the settings window shows it.
+ */
+export type BanglaModelInfo = { model: BanglaLocalModel; 
+/**
+ * The id used by the shared download events.
+ */
+id: string; size_bytes: number; is_downloaded: boolean; is_downloading: boolean; 
+/**
+ * How much of an unfinished download is on disk.
+ */
+partial_bytes: number }
 /**
  * Transport used by the dedicated Bangla cloud-transcription route.
  * Batch remains the default so existing users keep the current privacy

@@ -250,7 +250,7 @@ impl Default for BanglaStreamingManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::get_default_settings;
+    use crate::settings::{get_default_settings, DEEPGRAM_BANGLA_STT_PROVIDER_ID};
 
     #[tokio::test]
     async fn an_unstarted_manager_represents_batch_mode() {
@@ -261,7 +261,9 @@ mod tests {
     #[tokio::test]
     async fn missing_credentials_fail_without_a_batch_retry() {
         let manager = BanglaStreamingManager::new();
-        manager.start(&get_default_settings());
+        let mut settings = get_default_settings();
+        settings.bangla_stt_provider_id = DEEPGRAM_BANGLA_STT_PROVIDER_ID.into();
+        manager.start(&settings);
 
         let failure = manager
             .finish()

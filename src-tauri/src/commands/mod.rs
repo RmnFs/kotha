@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod bangla_local;
 pub mod history;
 pub mod models;
 pub mod transcription;

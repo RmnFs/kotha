@@ -35,8 +35,15 @@ pub struct CliArgs {
     pub transcribe_file: Option<PathBuf>,
 
     /// Model id to load for --transcribe-file (default: the selected model).
+    /// The on-device Bangla models are bangla-flex-small, bangla-flex-full and
+    /// bangla-sravaani.
     #[arg(long)]
     pub model: Option<String>,
+
+    /// With an on-device Bangla Flex model, write English letters instead of
+    /// Bangla script.
+    #[arg(long)]
+    pub english_letters: bool,
 
     /// Hard-select the compute device for --transcribe-file by its registry
     /// index (see --list-devices). Omit to use the persisted accelerator

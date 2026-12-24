@@ -1,3 +1,4 @@
+use crate::bangla_local::BanglaLocalEngine;
 use crate::managers::history::{HistoryEntry, HistoryManager};
 use crate::managers::model::ModelManager;
 use crate::managers::transcription::TranscriptionManager;
@@ -333,7 +334,10 @@ fn apply_tray_menu(app: &AppHandle) {
         None::<&str>,
     )
     .expect("failed to create copy last transcript item");
-    let model_loaded = app.state::<Arc<TranscriptionManager>>().is_model_loaded();
+    let model_loaded = app.state::<Arc<TranscriptionManager>>().is_model_loaded()
+        || app
+            .try_state::<Arc<BanglaLocalEngine>>()
+            .is_some_and(|engine| engine.is_loaded());
     let quit_i = MenuItem::with_id(app, "quit", &strings.quit, true, quit_accelerator)
         .expect("failed to create quit item");
     let separator = || PredefinedMenuItem::separator(app).expect("failed to create separator");
