@@ -325,12 +325,13 @@
           "title": "Run Bangla",
           "description": {
             "on_device": "No internet and no key needed.",
+            "on_device_letters": "Your voice stays here. With SraVaani, English letters need a key.",
             "online": "Needs internet and your own key.",
             "not_set": "Choose one to start typing in Bangla."
           },
           "on_device": "On this device",
           "online": "Online",
-          "onlineUntilReady": "Online keeps working until a model has downloaded.",
+          "onlineUntilReady": "Bangla still runs online. It moves to this device when a model has downloaded.",
           "readyToUse": "Bangla starts working when the download is ready."
         },
         "models": {
@@ -375,7 +376,7 @@
           "chooseService": "You will get বাংলা script until you choose a service.",
           "ready": "Needs internet. Up to 2 minutes for each recording.",
           "sttKeyMissing": "Bangla will not record until you add your {{service}} key.",
-          "llmKeyMissing": "You will get বাংলা script until you add a {{service}} key."
+          "llmKeyMissing": "You will get বাংলা script until you add your {{service}} key."
         }
       },
       "chooseService": "Choose a service",

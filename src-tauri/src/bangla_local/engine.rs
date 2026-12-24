@@ -7,7 +7,7 @@
 //! Do not log transcript text from this module.
 
 use super::models::BanglaLocalModel;
-use super::split::split_at_quiet_points;
+use super::split::{is_silent, split_at_quiet_points};
 use crate::bangla_transcription::{BanglaSttError, BanglaTranscript};
 use crate::managers::audio::AudioRecordingManager;
 use crate::managers::model::ModelManager;
@@ -106,7 +106,9 @@ impl BanglaLocalEngine {
         samples: &[f32],
         cancel: &CancelToken,
     ) -> Result<BanglaTranscript, BanglaSttError> {
-        let result = {
+        let result = if is_silent(samples) {
+            Err(BanglaSttError::EmptyTranscript)
+        } else {
             let mut slot = lock(&self.slot);
             self.load(&mut slot, model)
                 .and_then(|()| self.run(&mut slot, script, samples, cancel))

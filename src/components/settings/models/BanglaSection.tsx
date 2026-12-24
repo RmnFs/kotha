@@ -115,7 +115,11 @@ export const BanglaSection: React.FC<BanglaSectionProps> = ({
         <SettingContainer
           title={t("settings.models.bangla.engine.title")}
           description={t(
-            `settings.models.bangla.engine.description.${place ?? "not_set"}`,
+            `settings.models.bangla.engine.description.${
+              place === "on_device" && onDevice && bangla.usesLetterService
+                ? "on_device_letters"
+                : (place ?? "not_set")
+            }`,
           )}
         >
           <SegmentedControl

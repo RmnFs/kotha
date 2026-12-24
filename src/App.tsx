@@ -344,7 +344,11 @@ function App() {
   const handleAccessibilityComplete = () => {
     // Returning users already have models, skip to main app
     // New users need to select a model
-    setOnboardingStep(isReturningUser ? "done" : "model");
+    // That screen can report completion more than once, a little late, which
+    // must not bring back a step the user has already finished.
+    setOnboardingStep((step) =>
+      step === "accessibility" ? (isReturningUser ? "done" : "model") : step,
+    );
   };
 
   // The English model is ready, so the Bangla download cannot slow it down.

@@ -503,6 +503,13 @@ impl<'a> Drop for DownloadCleanup<'a> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Transfer {
+    Running,
+    /// Cancelled, but it has not let go of its file yet.
+    Stopping,
+}
+
 pub struct ModelManager {
     app_handle: AppHandle,
     models_dir: PathBuf,
@@ -1266,9 +1273,16 @@ impl ModelManager {
         models.get(model_id).cloned()
     }
 
-    /// Whether a download of this model is running, or still stopping.
-    pub(crate) fn is_transfer_active(&self, model_id: &str) -> bool {
-        self.cancel_flags.lock().unwrap().contains_key(model_id)
+    /// The state of this model's download, or `None` when there is none.
+    pub(crate) fn transfer(&self, model_id: &str) -> Option<Transfer> {
+        let flags = self.cancel_flags.lock().unwrap();
+        flags.get(model_id).map(|token| {
+            if token.is_cancelled() {
+                Transfer::Stopping
+            } else {
+                Transfer::Running
+            }
+        })
     }
 
     /// Size of this model's unfinished download, read from disk so it is
@@ -2229,19 +2243,24 @@ impl ModelManager {
             return Ok(());
         }
 
+        // Create cancellation token for this download
+        let cancel_token = CancellationToken::new();
+        {
+            let mut flags = self.cancel_flags.lock().unwrap();
+            // A Bangla download can be asked for from several places. Two of
+            // them must never write to the same file.
+            if bangla_model.is_some() && flags.contains_key(model_id) {
+                return Ok(());
+            }
+            flags.insert(model_id.to_string(), cancel_token.clone());
+        }
+
         // Mark as downloading
         {
             let mut models = self.available_models.lock().unwrap();
             if let Some(model) = models.get_mut(model_id) {
                 model.is_downloading = true;
             }
-        }
-
-        // Create cancellation token for this download
-        let cancel_token = CancellationToken::new();
-        {
-            let mut flags = self.cancel_flags.lock().unwrap();
-            flags.insert(model_id.to_string(), cancel_token.clone());
         }
 
         // Guard ensures is_downloading and cancel_flags are cleaned up on every

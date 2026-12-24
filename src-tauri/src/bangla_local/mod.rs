@@ -10,7 +10,7 @@ pub(crate) use models::is_bangla_model;
 pub use models::BanglaLocalModel;
 
 use crate::bangla_transcription::{BanglaSttError, BanglaTranscript};
-use crate::managers::model::ModelManager;
+use crate::managers::model::{ModelManager, Transfer};
 use crate::settings::{get_settings, write_settings, AppSettings, BanglaEngine};
 use log::{error, info};
 use serde::Serialize;
@@ -136,28 +136,34 @@ pub(crate) fn start_download(app: &AppHandle, model: BanglaLocalModel) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let models = Arc::clone(&app.state::<Arc<ModelManager>>());
-        // A download cancelled a moment ago may still be closing its file.
-        for _ in 0..50 {
-            if !models.is_transfer_active(model.id()) {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+        // One cancelled a moment ago may still be closing its file. One that is
+        // still running needs nothing more; it switches over when it is done.
+        while models.transfer(model.id()) == Some(Transfer::Stopping) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        if models.is_transfer_active(model.id()) {
+        // The user may have cancelled again meanwhile.
+        if get_settings(&app).bangla_pending_model != Some(model) {
             return;
         }
         match models.download_model(model.id()).await {
             Ok(()) => finish_download(&app, model),
             Err(error) => {
                 error!("Bangla model download failed for {}: {error}", model.id());
+                let reason = failure_reason(&error);
+                // Only a lost connection is worth continuing at the next start.
+                // The rest would download the same data again for nothing.
+                if reason != INTERRUPTED {
+                    forget_download(&app, model);
+                }
                 let _ = app.emit(
                     "model-download-failed",
                     serde_json::json!({
                         "model_id": model.id(),
                         "error": error.to_string(),
-                        "reason": failure_reason(&error),
+                        "reason": reason,
                     }),
                 );
+                notify_settings_changed(&app);
             }
         }
     });
@@ -192,15 +198,19 @@ fn finish_download(app: &AppHandle, model: BanglaLocalModel) {
 /// Stop the download and forget the plan to switch to it. What was downloaded
 /// stays, so it can continue later.
 pub(crate) fn cancel_download(app: &AppHandle, model: BanglaLocalModel) -> Result<(), String> {
+    forget_download(app, model);
+    notify_settings_changed(app);
+    app.state::<Arc<ModelManager>>()
+        .cancel_download(model.id())
+        .map_err(|error| error.to_string())
+}
+
+fn forget_download(app: &AppHandle, model: BanglaLocalModel) {
     let mut settings = get_settings(app);
     if settings.bangla_pending_model == Some(model) {
         settings.bangla_pending_model = None;
         write_settings(app, settings);
     }
-    notify_settings_changed(app);
-    app.state::<Arc<ModelManager>>()
-        .cancel_download(model.id())
-        .map_err(|error| error.to_string())
 }
 
 /// Use a model that is already on this device.
@@ -267,6 +277,8 @@ fn choose_on_device(settings: &mut AppSettings, model: BanglaLocalModel) {
     settings.bangla_pending_model = None;
 }
 
+const INTERRUPTED: &str = "interrupted";
+
 /// Stable code for the settings window, which words the message.
 fn failure_reason(error: &anyhow::Error) -> &'static str {
     let disk_full = error
@@ -277,7 +289,7 @@ fn failure_reason(error: &anyhow::Error) -> &'static str {
     } else if error.to_string().contains("file is corrupt") {
         "corrupt"
     } else {
-        "interrupted"
+        INTERRUPTED
     }
 }
 

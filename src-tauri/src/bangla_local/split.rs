@@ -1,4 +1,5 @@
-//! Splits a long recording at quiet points.
+//! Loudness of a recording: splits a long one at quiet points, and recognizes
+//! one without any speech.
 //!
 //! Flex loses words from long audio without an error, so it only ever receives
 //! pieces of a limited length. Each cut goes where the speaker is quietest, to
@@ -14,6 +15,22 @@ const STEP: usize = SAMPLE_RATE / 50;
 /// The last piece is never shorter than this, because a model has little to go
 /// on in a fragment.
 const MIN_TAIL: usize = SAMPLE_RATE * 5;
+
+/// Nothing this quiet can be speech. In 36 real recordings the loudest part was
+/// never below 0.013, and the pauses were around 0.0002.
+const SILENCE_RMS: f32 = 0.002;
+
+/// Whether there is no sound loud enough to be speech. The Flex models invent
+/// a few words for silence, so they must not be asked.
+pub(crate) fn is_silent(samples: &[f32]) -> bool {
+    samples
+        .chunks(WINDOW)
+        .all(|window| energy(window) <= SILENCE_RMS * SILENCE_RMS * window.len() as f32)
+}
+
+fn energy(samples: &[f32]) -> f32 {
+    samples.iter().map(|sample| sample * sample).sum()
+}
 
 /// Ranges that cover `samples` exactly, in order, none longer than
 /// `max_seconds`.
@@ -42,10 +59,7 @@ fn quietest_point(samples: &[f32], range: Range<usize>) -> usize {
     }
     let mut best = (f32::INFINITY, range.end);
     for window_start in (range.start..=range.end - WINDOW).step_by(STEP) {
-        let energy: f32 = samples[window_start..window_start + WINDOW]
-            .iter()
-            .map(|sample| sample * sample)
-            .sum();
+        let energy = energy(&samples[window_start..window_start + WINDOW]);
         if energy <= best.0 {
             best = (energy, window_start + WINDOW / 2);
         }
@@ -81,6 +95,20 @@ mod tests {
         for piece in pieces {
             assert!(piece.len() <= max_seconds * SAMPLE_RATE, "{piece:?}");
         }
+    }
+
+    #[test]
+    fn only_recordings_without_speech_are_silent() {
+        assert!(is_silent(&[]));
+        assert!(is_silent(&vec![0.0; seconds(3.0)]));
+        // Room noise, several times louder than in the measured recordings.
+        assert!(is_silent(&vec![0.001; seconds(3.0)]));
+
+        // Half the level of the quietest real speech, for a single word.
+        let mut one_quiet_word = vec![0.0002; seconds(10.0)];
+        one_quiet_word[seconds(4.0)..seconds(4.4)].fill(0.0065);
+        assert!(!is_silent(&one_quiet_word));
+        assert!(!is_silent(&speech(1.0, &[])));
     }
 
     #[test]
