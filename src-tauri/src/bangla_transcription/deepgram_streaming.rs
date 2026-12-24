@@ -3,10 +3,9 @@
 //! This module never logs endpoint URLs, authorization data, audio, transcript
 //! text, response bodies, or WebSocket close descriptions.
 
-use super::deepgram::DEEPGRAM_PROVIDER_ID;
 use super::streaming::{AbortReason, StreamCommand, StreamingFailure};
 use super::{BanglaTranscript, CloudTranscriptionError};
-use crate::settings::AppSettings;
+use crate::settings::{AppSettings, DEEPGRAM_BANGLA_STT_PROVIDER_ID as DEEPGRAM_PROVIDER_ID};
 use futures_util::{SinkExt, StreamExt};
 use reqwest::Url;
 use serde::Deserialize;

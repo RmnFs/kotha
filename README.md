@@ -16,7 +16,7 @@ Kotha is derived from [Handy](https://github.com/cjpais/Handy) by CJ Pais and it
 Kotha keeps ordinary dictation quick and private while giving Bangla speakers a separate path designed for readable Latin-script output:
 
 - **Local-first dictation:** supported local models transcribe ordinary recordings on the device.
-- **Bangla Romanization:** Deepgram transcribes Bangla speech, then an optional selected language-model provider converts the verified Bangla text to Latin script.
+- **Bangla Romanization:** Deepgram or OpenAI transcribes Bangla speech, then an optional selected language-model provider converts the verified Bangla text to Latin script.
 - **Predictable fallback:** if Romanization fails after successful Bangla transcription, Kotha pastes the original Bangla text instead of losing the result.
 - **Works where you type:** configurable global shortcuts, clipboard handling, direct typing, and auto-submit integrate with other desktop applications.
 - **User-controlled operation:** choose the microphone, model, language, shortcut behavior, overlay, history retention, and acceleration backend.
@@ -25,7 +25,7 @@ Kotha keeps ordinary dictation quick and private while giving Bangla speakers a 
 
 - Downloadable Whisper-family, Parakeet, Moonshine, and other supported local models.
 - Automatic model capability detection for language selection, translation, acceleration, and streaming preview.
-- Dedicated Bangla shortcut with Deepgram Nova-3 batch or WebSocket streaming transcription.
+- Dedicated Bangla shortcut with Deepgram Nova-3 (batch or WebSocket streaming) or OpenAI GPT-Transcribe (batch).
 - Optional Bangla-to-Latin Romanization through Groq, Gemini, or OpenAI.
 - Optional general transcript post-processing through supported language-model providers.
 - Push-to-talk or press-to-toggle recording.
@@ -47,7 +47,7 @@ flowchart LR
     C -->|Local + post-processing| D
     D --> E[Optional text cleanup]
     E --> F[Clipboard or direct typing]
-    C -->|Bangla| G[Deepgram Bangla STT]
+    C -->|Bangla| G[Deepgram or OpenAI Bangla STT]
     G --> H{Romanization enabled?}
     H -->|Yes| I[Groq, Gemini, or OpenAI]
     H -->|No| F
@@ -69,13 +69,13 @@ The post-processing shortcut follows the same local route, then sends the transc
 ### Bangla transcription and Romanization
 
 1. The dedicated Bangla shortcut records through the shared audio pipeline.
-2. In default **batch** mode, audio remains local until recording stops and is then uploaded to the configured Deepgram endpoint.
-3. In optional **streaming** mode, filtered audio frames are sent while recording. Recoverable streaming failures can fall back once to a batch request.
+2. In default **batch** mode, audio remains local until recording stops and is then uploaded to the selected service, Deepgram or OpenAI.
+3. In optional **streaming** mode, available with Deepgram only, filtered audio frames are sent while recording. Recoverable streaming failures can fall back once to a batch request.
 4. Kotha validates a non-empty Bangla transcript.
 5. If Romanization is enabled, the transcript is sent to the selected Groq, Gemini, or OpenAI model.
 6. A successful Latin-script result is pasted. If only Romanization fails, the verified raw Bangla transcript is pasted instead.
 
-Bangla recordings stop automatically after two minutes. This route does not load a local speech model. The audio and the final text are saved on your computer in **History**, under the same limit as local recordings. **Transcribe again** on a Bangla entry sends its audio to Deepgram again, and its text to your LLM if Romanization is on.
+Bangla recordings stop automatically after two minutes. This route does not load a local speech model. The audio and the final text are saved on your computer in **History**, under the same limit as local recordings. **Transcribe again** on a Bangla entry sends its audio to the transcription service selected at that time, and its text to your LLM if Romanization is on.
 
 For the detailed implementation and failure contracts, see [KOTHA_CODEBASE_MAP.md](KOTHA_CODEBASE_MAP.md).
 
@@ -87,7 +87,7 @@ Kotha does not treat every route as offline. Network use depends on the feature 
 | ------------------------------ | -------------------------------------------- | ------------------------------------------ |
 | Local transcription            | None during transcription                    | —                                          |
 | Model download                 | Model download request                       | Handy model infrastructure or Hugging Face |
-| Bangla batch transcription     | Completed audio after recording stops        | Configured Deepgram endpoint               |
+| Bangla batch transcription     | Completed audio after recording stops        | Configured Deepgram endpoint, or OpenAI    |
 | Bangla streaming transcription | Filtered audio frames while recording        | Configured Deepgram endpoint               |
 | Bangla Romanization            | Verified Bangla transcript                   | Selected Groq, Gemini, or OpenAI endpoint  |
 | Optional post-processing       | Local transcription text and selected prompt | Selected post-processing provider          |
@@ -135,13 +135,13 @@ On macOS, **Settings → General → Double tap fn to talk** adds hands-free rec
 
 Open **Settings → Models**, expand **বাংলা**, and provide:
 
-1. A Deepgram API key for Bangla speech recognition.
-2. Batch or streaming transport. Batch is the privacy-conservative default.
+1. Deepgram or OpenAI for Bangla speech recognition, and its API key.
+2. With Deepgram, batch or streaming transport. Batch is the privacy-conservative default.
 3. Whether Romanization is enabled. This choice is **Write Bangla in** on the General page.
 4. A Groq, Gemini, or OpenAI API key and model name if Romanization is enabled.
 5. An optional provider timeout, under **Show connection details**.
 
-Deepgram transcription and Romanization credentials are separate. Turning Romanization off still sends audio to Deepgram, but the resulting transcript is pasted directly without being sent to a language-model provider.
+Deepgram and Romanization credentials are separate. OpenAI uses one key for both steps. Turning Romanization off still sends audio to the transcription service, but the resulting transcript is pasted directly without being sent to a language-model provider.
 
 ## Models
 
@@ -200,7 +200,7 @@ src/
 src-tauri/src/
 ├── actions.rs              Recording route orchestration and terminal behavior
 ├── audio_toolkit/          Capture, resampling, VAD, language ID, and text cleanup
-├── bangla_transcription/   Deepgram batch and streaming adapters
+├── bangla_transcription/   Deepgram and OpenAI transcription adapters
 ├── bangla_romanization.rs  Groq, Gemini, and OpenAI Romanization adapters
 ├── managers/               Audio, models, inference, and history
 ├── shortcut/               Global shortcut implementations and settings commands
@@ -301,11 +301,11 @@ Kotha and Handy use different application-data identifiers. The model remains in
 
 ### Bangla transcription or Romanization fails
 
-- Confirm the Deepgram key is present for transcription.
+- Confirm the selected transcription service, Deepgram or OpenAI, has a key.
 - Confirm the selected Romanization provider has its own key and a valid model name.
 - Check that the configured endpoint is reachable and that the provider account has quota.
 - If streaming fails repeatedly, switch to batch mode to isolate WebSocket or proxy problems.
-- If Deepgram succeeded but Romanization failed, raw Bangla should still be pasted.
+- If transcription succeeded but Romanization failed, raw Bangla should still be pasted.
 
 Enable Debug Mode with `Cmd+Shift+D` on macOS or `Ctrl+Shift+D` on Windows/Linux to view a content-free summary of the latest Bangla operation. Diagnostics include stage timing and provider metadata, not transcript or response content.
 

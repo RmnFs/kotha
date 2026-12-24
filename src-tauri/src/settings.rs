@@ -306,6 +306,9 @@ pub enum OrtAcceleratorSetting {
     Rocm,
 }
 
+pub const DEEPGRAM_BANGLA_STT_PROVIDER_ID: &str = "deepgram";
+pub const OPENAI_BANGLA_STT_PROVIDER_ID: &str = "openai";
+
 /// Transport used by the dedicated Bangla cloud-transcription route.
 /// Batch remains the default so existing users keep the current privacy
 /// contract: audio stays local until the recording is stopped.
@@ -683,7 +686,10 @@ fn default_bangla_stt_api_keys() -> SecretMap {
 }
 
 fn default_bangla_stt_models() -> HashMap<String, String> {
-    HashMap::from([("deepgram".to_string(), "nova-3".to_string())])
+    HashMap::from([
+        ("deepgram".to_string(), "nova-3".to_string()),
+        ("openai".to_string(), "gpt-transcribe".to_string()),
+    ])
 }
 
 fn default_bangla_romanization_provider_id() -> String {
@@ -924,11 +930,11 @@ fn ensure_bangla_stt_defaults(settings: &mut AppSettings) -> bool {
             .insert("deepgram".to_string(), String::new());
         changed = true;
     }
-    if !settings.bangla_stt_models.contains_key("deepgram") {
-        settings
-            .bangla_stt_models
-            .insert("deepgram".to_string(), "nova-3".to_string());
-        changed = true;
+    for (provider_id, model) in default_bangla_stt_models() {
+        if !settings.bangla_stt_models.contains_key(&provider_id) {
+            settings.bangla_stt_models.insert(provider_id, model);
+            changed = true;
+        }
     }
     changed
 }
@@ -1126,6 +1132,35 @@ impl Default for AppSettings {
 }
 
 impl AppSettings {
+    /// Whether Bangla audio is sent while recording. Only Deepgram can do this,
+    /// so the saved mode is kept but ignored for other providers.
+    pub fn uses_bangla_streaming(&self) -> bool {
+        self.bangla_stt_provider_id == DEEPGRAM_BANGLA_STT_PROVIDER_ID
+            && self.bangla_stt_mode == BanglaSttMode::Streaming
+    }
+
+    /// The key for a Bangla transcription provider, or "" if there is none.
+    /// OpenAI has one key for transcription and Romanization, stored with the
+    /// Romanization keys.
+    pub fn bangla_stt_api_key(&self, provider_id: &str) -> &str {
+        let keys = if provider_id == OPENAI_BANGLA_STT_PROVIDER_ID {
+            &self.bangla_romanization_api_keys
+        } else {
+            &self.bangla_stt_api_keys
+        };
+        keys.get(provider_id).map(String::as_str).unwrap_or("")
+    }
+
+    /// Saves a key where `bangla_stt_api_key` reads it.
+    pub fn set_bangla_stt_api_key(&mut self, provider_id: String, api_key: String) {
+        let keys = if provider_id == OPENAI_BANGLA_STT_PROVIDER_ID {
+            &mut self.bangla_romanization_api_keys
+        } else {
+            &mut self.bangla_stt_api_keys
+        };
+        keys.insert(provider_id, api_key);
+    }
+
     pub fn active_post_process_provider(&self) -> Option<&PostProcessProvider> {
         self.post_process_providers
             .iter()
@@ -1426,6 +1461,42 @@ mod tests {
         }))
         .expect("the streaming selection should deserialize");
         assert_eq!(streaming.bangla_stt_mode, BanglaSttMode::Streaming);
+    }
+
+    #[test]
+    fn only_deepgram_streams_and_its_choice_is_kept() {
+        let mut settings = get_default_settings();
+        settings.bangla_stt_mode = BanglaSttMode::Streaming;
+        assert!(settings.uses_bangla_streaming());
+
+        settings.bangla_stt_provider_id = OPENAI_BANGLA_STT_PROVIDER_ID.to_string();
+        assert!(!settings.uses_bangla_streaming());
+        assert_eq!(settings.bangla_stt_mode, BanglaSttMode::Streaming);
+    }
+
+    #[test]
+    fn bangla_stt_keys_stay_with_their_provider() {
+        let mut settings = get_default_settings();
+        settings.set_bangla_stt_api_key("deepgram".to_string(), "d-key".to_string());
+        settings.set_bangla_stt_api_key("openai".to_string(), "o-key".to_string());
+
+        assert_eq!(settings.bangla_stt_api_key("deepgram"), "d-key");
+        assert_eq!(settings.bangla_stt_api_key("openai"), "o-key");
+        assert_eq!(settings.bangla_romanization_api_keys["openai"], "o-key");
+        assert!(!settings.bangla_stt_api_keys.contains_key("openai"));
+    }
+
+    #[test]
+    fn older_stores_get_the_openai_transcription_model_and_stay_on_deepgram() {
+        let mut settings = get_default_settings();
+        settings.bangla_stt_models =
+            HashMap::from([("deepgram".to_string(), "my-model".to_string())]);
+
+        assert!(ensure_bangla_stt_defaults(&mut settings));
+        assert_eq!(settings.bangla_stt_provider_id, "deepgram");
+        assert_eq!(settings.bangla_stt_models["deepgram"], "my-model");
+        assert_eq!(settings.bangla_stt_models["openai"], "gpt-transcribe");
+        assert!(!ensure_bangla_stt_defaults(&mut settings));
     }
 
     #[test]

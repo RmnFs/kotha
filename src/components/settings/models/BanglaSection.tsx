@@ -12,6 +12,7 @@ import { SettingsRowsContext } from "../../ui/settingsRows";
 import { BanglaDiagnosticCard } from "../bangla/BanglaDiagnosticCard";
 import { ModelSection } from "./ModelSection";
 
+const STT_PROVIDERS = ["deepgram", "openai"];
 const ROMANIZATION_PROVIDERS = ["groq", "gemini", "openai"];
 
 interface BanglaSectionProps {
@@ -34,22 +35,30 @@ export const BanglaSection: React.FC<BanglaSectionProps> = ({
   const [showConnection, setShowConnection] = useState(false);
 
   const sttProvider = settings?.bangla_stt_provider_id ?? "deepgram";
-  const sttKey = settings?.bangla_stt_api_keys?.[sttProvider] ?? "";
-  const sttModel = settings?.bangla_stt_models?.[sttProvider] ?? "nova-3";
+  const sttUsesOpenAi = sttProvider === "openai";
+  // OpenAI has one key for both steps, stored with the Romanization keys.
+  const sttKey =
+    (sttUsesOpenAi
+      ? settings?.bangla_romanization_api_keys
+      : settings?.bangla_stt_api_keys)?.[sttProvider] ?? "";
+  const sttModel = settings?.bangla_stt_models?.[sttProvider] ?? "";
   const romanize = getSetting("bangla_romanization_enabled") ?? true;
   const llmProvider = settings?.bangla_romanization_provider_id ?? "gemini";
   const llmKey = settings?.bangla_romanization_api_keys?.[llmProvider] ?? "";
   const llmModel = settings?.bangla_romanization_models?.[llmProvider] ?? "";
   const service = t(`bangla.romanization.provider.${llmProvider}`);
 
-  const sttService = "Deepgram";
+  const sttService = t(`bangla.provider.${sttProvider}`, {
+    defaultValue: sttProvider,
+  });
+  const sharesKey = romanize && sttUsesOpenAi && llmProvider === "openai";
   const missingService = !sttKey.trim()
     ? sttService
     : romanize && !llmKey.trim()
       ? service
       : null;
   const footer = !sttKey.trim()
-    ? t("settings.models.bangla.footer.sttKeyMissing")
+    ? t("settings.models.bangla.footer.sttKeyMissing", { service: sttService })
     : missingService
       ? t("settings.models.bangla.footer.llmKeyMissing", { service })
       : t("settings.models.bangla.footer.ready");
@@ -89,36 +98,61 @@ export const BanglaSection: React.FC<BanglaSectionProps> = ({
     >
       <SettingsGroup nested title={t("settings.models.bangla.hearing")}>
         <SettingContainer
-          title={t("bangla.apiKey.title")}
-          description={t("bangla.apiKey.description")}
+          title={t("bangla.provider.title")}
+          description={t("bangla.provider.description")}
         >
-          <DraftInput
-            type="password"
-            value={sttKey}
-            onSave={(key) => save(commands.changeBanglaSttApiKeySetting(key))}
-            placeholder={t("bangla.apiKey.placeholder")}
+          <SegmentedControl
+            label={t("bangla.provider.title")}
+            value={sttProvider}
+            options={STT_PROVIDERS.map((value) => ({
+              value,
+              label: t(`bangla.provider.${value}`),
+            }))}
+            onChange={(provider) =>
+              void save(commands.changeBanglaSttProviderSetting(provider))
+            }
           />
         </SettingContainer>
         <SettingContainer
-          title={t("bangla.mode.title")}
-          description={t("bangla.mode.description")}
+          title={t("bangla.apiKey.title", { service: sttService })}
+          description={t("bangla.apiKey.description", {
+            service: sttService,
+            context: sharesKey ? "shared" : undefined,
+          })}
         >
-          <SegmentedControl
-            label={t("bangla.mode.title")}
-            value={getSetting("bangla_stt_mode") ?? "batch"}
-            options={[
-              { value: "batch", label: t("bangla.mode.batch") },
-              { value: "streaming", label: t("bangla.mode.streaming") },
-            ]}
-            onChange={(mode) =>
-              void updateSetting(
-                "bangla_stt_mode",
-                mode as "batch" | "streaming",
-              )
+          {/* Keyed by service, so a half-typed key never moves to another. */}
+          <DraftInput
+            key={sttProvider}
+            type="password"
+            value={sttKey}
+            onSave={(key) =>
+              save(commands.changeBanglaSttApiKeySetting(sttProvider, key))
             }
-            disabled={isUpdating("bangla_stt_mode")}
+            placeholder={t("bangla.apiKey.placeholder")}
           />
         </SettingContainer>
+        {!sttUsesOpenAi && (
+          <SettingContainer
+            title={t("bangla.mode.title")}
+            description={t("bangla.mode.description")}
+          >
+            <SegmentedControl
+              label={t("bangla.mode.title")}
+              value={getSetting("bangla_stt_mode") ?? "batch"}
+              options={[
+                { value: "batch", label: t("bangla.mode.batch") },
+                { value: "streaming", label: t("bangla.mode.streaming") },
+              ]}
+              onChange={(mode) =>
+                void updateSetting(
+                  "bangla_stt_mode",
+                  mode as "batch" | "streaming",
+                )
+              }
+              disabled={isUpdating("bangla_stt_mode")}
+            />
+          </SettingContainer>
+        )}
       </SettingsGroup>
 
       {romanize && (
@@ -141,26 +175,28 @@ export const BanglaSection: React.FC<BanglaSectionProps> = ({
               }
             />
           </SettingContainer>
-          <SettingContainer
-            title={t("bangla.romanization.apiKey.title", { service })}
-            description={t("bangla.romanization.apiKey.description")}
-          >
-            {/* Keyed by service, so a half-typed key never moves to another. */}
-            <DraftInput
-              key={llmProvider}
-              type="password"
-              value={llmKey}
-              onSave={(key) =>
-                save(
-                  commands.changeBanglaRomanizationApiKeySetting(
-                    llmProvider,
-                    key,
-                  ),
-                )
-              }
-              placeholder={t("bangla.romanization.apiKey.placeholder")}
-            />
-          </SettingContainer>
+          {!sharesKey && (
+            <SettingContainer
+              title={t("bangla.romanization.apiKey.title", { service })}
+              description={t("bangla.romanization.apiKey.description")}
+            >
+              {/* Keyed by service, so a half-typed key never moves to another. */}
+              <DraftInput
+                key={llmProvider}
+                type="password"
+                value={llmKey}
+                onSave={(key) =>
+                  save(
+                    commands.changeBanglaRomanizationApiKeySetting(
+                      llmProvider,
+                      key,
+                    ),
+                  )
+                }
+                placeholder={t("bangla.romanization.apiKey.placeholder")}
+              />
+            </SettingContainer>
+          )}
         </SettingsGroup>
       )}
 
@@ -173,20 +209,25 @@ export const BanglaSection: React.FC<BanglaSectionProps> = ({
         />
         {showConnection && (
           <>
-            <SettingContainer title={t("bangla.endpoint.title")}>
+            {!sttUsesOpenAi && (
+              <SettingContainer title={t("bangla.endpoint.title")}>
+                <DraftInput
+                  value={settings?.bangla_stt_endpoint ?? ""}
+                  onSave={(endpoint) =>
+                    save(commands.changeBanglaSttEndpointSetting(endpoint))
+                  }
+                  className="w-80"
+                />
+              </SettingContainer>
+            )}
+            <SettingContainer
+              title={t("bangla.model.title", { service: sttService })}
+            >
               <DraftInput
-                value={settings?.bangla_stt_endpoint ?? ""}
-                onSave={(endpoint) =>
-                  save(commands.changeBanglaSttEndpointSetting(endpoint))
-                }
-                className="w-80"
-              />
-            </SettingContainer>
-            <SettingContainer title={t("bangla.model.title")}>
-              <DraftInput
+                key={sttProvider}
                 value={sttModel}
                 onSave={(model) =>
-                  save(commands.changeBanglaSttModelSetting(model))
+                  save(commands.changeBanglaSttModelSetting(sttProvider, model))
                 }
               />
             </SettingContainer>

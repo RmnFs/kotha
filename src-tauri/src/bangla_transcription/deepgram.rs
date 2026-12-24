@@ -6,16 +6,15 @@
 //! transport details here so a provider swap does not affect actions or audio.
 
 use super::{
-    BanglaTranscript, BanglaTranscriptionProvider, CancellationContext, CloudTranscriptionError,
-    RecordedAudio, TranscriptionFuture,
+    encode_wav, map_request_error, BanglaTranscript, BanglaTranscriptionProvider,
+    CancellationContext, CloudTranscriptionError, RecordedAudio, TranscriptionFuture,
 };
-use crate::settings::AppSettings;
+use crate::settings::{AppSettings, DEEPGRAM_BANGLA_STT_PROVIDER_ID as DEEPGRAM_PROVIDER_ID};
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::{StatusCode, Url};
 use serde::Deserialize;
 use std::time::Duration;
 
-pub(crate) const DEEPGRAM_PROVIDER_ID: &str = "deepgram";
 const DEFAULT_DEEPGRAM_ENDPOINT: &str = "https://api.deepgram.com/v1/listen";
 const DEFAULT_DEEPGRAM_MODEL: &str = "nova-3";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(45);
@@ -128,58 +127,6 @@ fn deepgram_client(api_key: &str) -> Result<reqwest::Client, CloudTranscriptionE
         .map_err(|_| CloudTranscriptionError::Provider)
 }
 
-fn encode_wav(audio: &RecordedAudio) -> Result<Vec<u8>, CloudTranscriptionError> {
-    if audio.sample_rate != 16_000 || audio.channels != 1 {
-        return Err(CloudTranscriptionError::InvalidConfiguration);
-    }
-
-    // A minimal canonical PCM WAV header avoids a temporary file and keeps the
-    // provider-specific payload conversion self-contained. The recorder data
-    // is always mono 16 kHz, and samples are clamped before i16 conversion.
-    let data_len = audio
-        .samples
-        .len()
-        .checked_mul(2)
-        .ok_or(CloudTranscriptionError::AudioTooLong)?;
-    let riff_len = 36usize
-        .checked_add(data_len)
-        .ok_or(CloudTranscriptionError::AudioTooLong)?;
-    let data_len_u32 =
-        u32::try_from(data_len).map_err(|_| CloudTranscriptionError::AudioTooLong)?;
-    let riff_len_u32 =
-        u32::try_from(riff_len).map_err(|_| CloudTranscriptionError::AudioTooLong)?;
-    let byte_rate = audio.sample_rate * u32::from(audio.channels) * 2;
-    let block_align = audio.channels * 2;
-    let mut wav = Vec::with_capacity(44 + data_len);
-    wav.extend_from_slice(b"RIFF");
-    wav.extend_from_slice(&riff_len_u32.to_le_bytes());
-    wav.extend_from_slice(b"WAVEfmt ");
-    wav.extend_from_slice(&16u32.to_le_bytes());
-    wav.extend_from_slice(&1u16.to_le_bytes());
-    wav.extend_from_slice(&audio.channels.to_le_bytes());
-    wav.extend_from_slice(&audio.sample_rate.to_le_bytes());
-    wav.extend_from_slice(&byte_rate.to_le_bytes());
-    wav.extend_from_slice(&block_align.to_le_bytes());
-    wav.extend_from_slice(&16u16.to_le_bytes());
-    wav.extend_from_slice(b"data");
-    wav.extend_from_slice(&data_len_u32.to_le_bytes());
-    for sample in &audio.samples {
-        let pcm = (sample.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16;
-        wav.extend_from_slice(&pcm.to_le_bytes());
-    }
-    Ok(wav)
-}
-
-fn map_request_error(error: reqwest::Error) -> CloudTranscriptionError {
-    if error.is_timeout() {
-        CloudTranscriptionError::Timeout
-    } else if error.is_connect() {
-        CloudTranscriptionError::Offline
-    } else {
-        CloudTranscriptionError::Provider
-    }
-}
-
 fn map_status(status: StatusCode) -> CloudTranscriptionError {
     match status {
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => CloudTranscriptionError::Authentication,
@@ -228,19 +175,6 @@ mod tests {
     use crate::settings::get_default_settings;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
-
-    #[test]
-    fn creates_a_16khz_mono_pcm_wav() {
-        let bytes = encode_wav(&RecordedAudio {
-            samples: vec![0.0, 1.0, -1.0],
-            sample_rate: 16_000,
-            channels: 1,
-        })
-        .unwrap();
-        assert_eq!(&bytes[..4], b"RIFF");
-        assert_eq!(&bytes[8..12], b"WAVE");
-        assert_eq!(bytes.len(), 44 + 6);
-    }
 
     #[test]
     fn deepgram_url_includes_batch_bangla_parameters() {

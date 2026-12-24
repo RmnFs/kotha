@@ -304,7 +304,7 @@
         "using": "{{first}}, then {{second}}",
         "footer": {
           "ready": "Needs internet. Up to 2 minutes for each recording.",
-          "sttKeyMissing": "Bangla will not record until you add a Deepgram key.",
+          "sttKeyMissing": "Bangla will not record until you add your {{service}} key.",
           "llmKeyMissing": "You will get বাংলা script until you add a {{service}} key."
         }
       }
@@ -687,8 +687,8 @@
         "english": "Your voice stays on this computer.",
         "english_macos": "Your voice stays on this Mac.",
         "offline": "Offline",
-        "bangla": "Audio goes to Deepgram, text to the service you choose.",
-        "banglaScript": "Audio goes to Deepgram.",
+        "bangla": "Audio goes to {{service}}, text to the service you choose.",
+        "banglaScript": "Audio goes to {{service}}.",
         "online": "Online"
       },
       "appDataDirectory": {
@@ -824,22 +824,31 @@
     "errors": {
       "title": "Bangla Transcription Failed",
       "save": "Failed to save Bangla transcription settings.",
-      "missing_configuration": "Add a Deepgram key in Models, under বাংলা.",
+      "missing_configuration": "Add your {{service}} key in Models, under বাংলা.",
       "unsupported_provider": "The configured Bangla transcription provider is not available.",
       "invalid_configuration": "Check the Bangla transcription endpoint configuration.",
+      "invalid_configuration_openai": "Check the OpenAI hearing model under Show connection details.",
       "empty_audio": "No speech audio was captured.",
       "audio_too_long": "The recording is too long for Bangla transcription.",
       "offline": "Could not reach the Bangla transcription service. Check your connection.",
       "timeout": "Bangla transcription timed out. Please try again.",
-      "authentication": "Deepgram rejected the API key.",
-      "rate_limited": "Deepgram is rate limiting requests. Please try again shortly.",
+      "authentication": "{{service}} rejected the API key.",
+      "rate_limited": "{{service}} is rate limiting requests. Please try again shortly.",
+      "rate_limited_openai": "OpenAI limit or credit reached. Check your OpenAI balance, or try again shortly.",
       "provider": "The Bangla transcription service could not process this recording.",
       "malformed_response": "The Bangla transcription service returned an unexpected response.",
       "empty_transcript": "No Bangla speech was detected."
     },
+    "provider": {
+      "title": "Service",
+      "description": "Deepgram is quicker. OpenAI hears words better.",
+      "deepgram": "Deepgram",
+      "openai": "OpenAI"
+    },
     "apiKey": {
-      "title": "Deepgram key",
-      "description": "Deepgram turns your Bangla speech into text.",
+      "title": "{{service}} key",
+      "description": "{{service}} turns your Bangla speech into text.",
+      "description_shared": "One key for both steps: hearing Bangla and writing English letters.",
       "placeholder": "Paste your key"
     },
     "mode": {
@@ -856,7 +865,7 @@
       "title": "Deepgram address"
     },
     "model": {
-      "title": "Deepgram model"
+      "title": "{{service}} hearing model"
     }
   },
   "whatsNew": {
@@ -930,6 +939,12 @@
       "stt_timeout": "Deepgram timed out",
       "stt_rate_limited": "Deepgram rate limit reached",
       "stt_provider_error": "Deepgram error · nothing pasted",
+      "stt_openai_key_missing": "OpenAI key missing",
+      "stt_openai_key_rejected": "OpenAI key rejected",
+      "stt_openai_check_settings": "Check OpenAI settings",
+      "stt_openai_timeout": "OpenAI timed out",
+      "stt_openai_rate_limited": "OpenAI limit or credit reached",
+      "stt_openai_provider_error": "OpenAI error · nothing pasted",
       "no_speech": "No speech recognized",
       "recording_too_long": "Recording too long",
       "fallback_key_missing": "Pasted Bangla · LLM key missing",

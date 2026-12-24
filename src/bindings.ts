@@ -266,6 +266,7 @@ async changeBanglaSttProviderSetting(providerId: string) : Promise<Result<null, 
 /**
  * Store a Deepgram-compatible endpoint. This supports Deepgram regional or
  * dedicated deployments without hard-coding a provider URL in actions.rs.
+ * OpenAI never uses it.
  */
 async changeBanglaSttEndpointSetting(endpoint: string) : Promise<Result<null, string>> {
     try {
@@ -277,19 +278,21 @@ async changeBanglaSttEndpointSetting(endpoint: string) : Promise<Result<null, st
 },
 /**
  * Store a user-provided Bangla STT credential in the existing redacted
- * settings map. It is not printed by AppSettings' Debug implementation.
+ * settings map. It is not printed by AppSettings' Debug implementation. The
+ * provider is named by the caller, so a key can't be saved for another one if
+ * the selection changes meanwhile.
  */
-async changeBanglaSttApiKeySetting(apiKey: string) : Promise<Result<null, string>> {
+async changeBanglaSttApiKeySetting(providerId: string, apiKey: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("change_bangla_stt_api_key_setting", { apiKey }) };
+    return { status: "ok", data: await TAURI_INVOKE("change_bangla_stt_api_key_setting", { providerId, apiKey }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async changeBanglaSttModelSetting(model: string) : Promise<Result<null, string>> {
+async changeBanglaSttModelSetting(providerId: string, model: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("change_bangla_stt_model_setting", { model }) };
+    return { status: "ok", data: await TAURI_INVOKE("change_bangla_stt_model_setting", { providerId, model }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -297,7 +300,8 @@ async changeBanglaSttModelSetting(model: string) : Promise<Result<null, string>>
 },
 /**
  * Select whether the Bangla shortcut uploads a completed recording or sends
- * recorder audio frames to Deepgram while the recording is active.
+ * recorder audio frames to Deepgram while the recording is active. Other
+ * providers always receive a completed recording.
  */
 async changeBanglaSttModeSetting(mode: BanglaSttMode) : Promise<Result<null, string>> {
     try {

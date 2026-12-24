@@ -4,10 +4,9 @@
 //! That method must stay non-blocking: all WebSocket, PCM conversion, response
 //! parsing, and finalization work happens in the async Deepgram worker.
 
-use super::deepgram::DEEPGRAM_PROVIDER_ID;
 use super::deepgram_streaming;
 use super::{BanglaTranscript, CloudTranscriptionError, MAX_BANGLA_AUDIO_SAMPLES};
-use crate::settings::AppSettings;
+use crate::settings::{AppSettings, DEEPGRAM_BANGLA_STT_PROVIDER_ID};
 use log::debug;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -105,7 +104,7 @@ impl BanglaStreamingManager {
     pub(crate) fn start(&self, settings: &AppSettings) {
         self.cancel_active();
 
-        if settings.bangla_stt_provider_id != DEEPGRAM_PROVIDER_ID {
+        if settings.bangla_stt_provider_id != DEEPGRAM_BANGLA_STT_PROVIDER_ID {
             *self.active.lock().unwrap() = Some(ActiveSession::Failed(StreamingFailure::terminal(
                 CloudTranscriptionError::UnsupportedProvider,
             )));

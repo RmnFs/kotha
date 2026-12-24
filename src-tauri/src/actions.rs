@@ -20,9 +20,7 @@ use crate::managers::history::HistoryManager;
 use crate::managers::model::ModelManager;
 use crate::managers::transcription::StreamWorkKind;
 use crate::managers::transcription::TranscriptionManager;
-use crate::settings::{
-    get_settings, AppSettings, BanglaSttMode, OverlayStyle, APPLE_INTELLIGENCE_PROVIDER_ID,
-};
+use crate::settings::{get_settings, AppSettings, OverlayStyle, APPLE_INTELLIGENCE_PROVIDER_ID};
 use crate::shortcut;
 use crate::transcription_mode::{
     TranscriptionMode, TRANSCRIBE_BANGLA_ROMANIZED_BINDING_ID, TRANSCRIBE_BINDING_ID,
@@ -97,6 +95,8 @@ struct RecordingErrorEvent {
 #[derive(Clone, serde::Serialize)]
 struct BanglaTranscriptionErrorEvent {
     error_type: String,
+    /// Which service failed, so the message can name it.
+    provider: String,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -155,7 +155,7 @@ impl BanglaLatency {
                 .get(&settings.bangla_stt_provider_id)
                 .cloned()
                 .unwrap_or_default(),
-            stt_transport: if settings.bangla_stt_mode == BanglaSttMode::Streaming {
+            stt_transport: if settings.uses_bangla_streaming() {
                 "streaming".to_string()
             } else {
                 "batch".to_string()
@@ -383,8 +383,7 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
     // Nothing can be transcribed without this, so say why now instead of
     // after up to two minutes of talking.
     if let Err(error) = check_bangla_stt_setup(&settings) {
-        emit_bangla_transcription_error(app, error);
-        finish_with_stt_failure_notice(app, error);
+        report_stt_failure(app, error, &settings.bangla_stt_provider_id);
         let mut latency = BanglaLatency::new(settings.debug_mode, &settings, None, Instant::now());
         latency.set_error(error.event_code());
         latency.finish(app, "setup_incomplete", 0, 0);
@@ -410,7 +409,7 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
     // this recording has a chance to become active.
     *BANGLA_RECORDING_START.lock().unwrap() = None;
     let bangla_streaming = app.state::<Arc<BanglaStreamingManager>>();
-    let use_streaming = settings.bangla_stt_mode == BanglaSttMode::Streaming;
+    let use_streaming = settings.uses_bangla_streaming();
     if use_streaming {
         // Open the bounded route before capture begins. Frames can queue while
         // the WebSocket handshake completes without blocking the recorder.
@@ -714,10 +713,9 @@ fn stop_bangla_recording(
             Ok(audio) => audio,
             Err(error) => {
                 bangla_streaming.cancel_active();
-                emit_bangla_transcription_error(&ah, error);
+                report_stt_failure(&ah, error, &latency.stt_provider);
                 latency.set_error(error.event_code());
                 latency.finish(&ah, "invalid_audio", 0, 0);
-                finish_with_stt_failure_notice(&ah, error);
                 change_tray_icon(&ah, TrayIconState::Idle);
                 return;
             }
@@ -740,7 +738,7 @@ fn stop_bangla_recording(
             debug!("Bangla streaming finalization cancelled");
             bangla_streaming.cancel_active();
             latency.stt_ms = stt_started_at.elapsed().as_millis();
-            if settings.bangla_stt_mode == BanglaSttMode::Streaming {
+            if recording_start.streaming {
                 latency.stt_finalize_ms = Some(streaming_finalize_started_at.elapsed().as_millis());
             }
             latency.set_error("cancelled");
@@ -923,14 +921,13 @@ fn stop_bangla_recording(
                 change_tray_icon(&ah, TrayIconState::Idle);
             }
             Err(error) => {
-                emit_bangla_transcription_error(&ah, error);
+                report_stt_failure(&ah, error, &latency.stt_provider);
                 latency.set_error(error.event_code());
                 latency.finish(&ah, "stt_failed", 0, 0);
                 // Keep the audio so it can be retried, unless nothing was said.
                 if error != CloudTranscriptionError::EmptyTranscript {
                     save_bangla_history(&ah, history_samples, String::new());
                 }
-                finish_with_stt_failure_notice(&ah, error);
                 change_tray_icon(&ah, TrayIconState::Idle);
             }
         }
@@ -969,7 +966,7 @@ fn save_bangla_history(app: &AppHandle, samples: Vec<f32>, text: String) {
     });
 }
 
-/// Run a saved Bangla recording through Deepgram and Romanization again, for
+/// Run a saved Bangla recording through transcription and Romanization again, for
 /// the History page. If Romanization fails, the plain Bangla is returned only
 /// when `has_text` is false, so a retry never replaces good text with worse.
 /// Errors are the content-free codes used by the settings window.
@@ -986,7 +983,7 @@ pub(crate) async fn retranscribe_bangla(
     };
     let raw_bangla = stt_result
         .map_err(|error| {
-            emit_bangla_transcription_error(app, error);
+            emit_bangla_transcription_error(app, error, &settings.bangla_stt_provider_id);
             error.event_code().to_string()
         })?
         .text;
@@ -1127,16 +1124,21 @@ fn show_bangla_notice(app: &AppHandle, notice: BanglaNotice) {
     }
 }
 
-/// End a failed STT stage: show its notice, or just hide the overlay when the
-/// failure has no notice (cancellation).
-fn finish_with_stt_failure_notice(app: &AppHandle, error: CloudTranscriptionError) {
-    match stt_failure_notice(error) {
+/// End a failed STT stage: tell the settings window, then show the notice, or
+/// just hide the overlay when the failure has no notice (cancellation).
+fn report_stt_failure(app: &AppHandle, error: CloudTranscriptionError, provider_id: &str) {
+    emit_bangla_transcription_error(app, error, provider_id);
+    match stt_failure_notice(error, provider_id) {
         Some(notice) => show_bangla_notice(app, notice),
         None => utils::hide_recording_overlay(app),
     }
 }
 
-fn emit_bangla_transcription_error(app: &AppHandle, error: CloudTranscriptionError) {
+fn emit_bangla_transcription_error(
+    app: &AppHandle,
+    error: CloudTranscriptionError,
+    provider_id: &str,
+) {
     // Error variants are deliberately content-free. Do not add provider body,
     // API-key, audio, transcript, or endpoint details to this event or logs.
     warn!("Bangla cloud transcription failed: {}", error.event_code());
@@ -1144,6 +1146,7 @@ fn emit_bangla_transcription_error(app: &AppHandle, error: CloudTranscriptionErr
         "bangla-transcription-error",
         BanglaTranscriptionErrorEvent {
             error_type: error.event_code().to_string(),
+            provider: provider_id.to_string(),
         },
     );
 }

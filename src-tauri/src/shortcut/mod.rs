@@ -1078,6 +1078,17 @@ pub fn change_post_process_enabled_setting(app: AppHandle, enabled: bool) -> Res
     Ok(())
 }
 
+fn check_bangla_stt_provider(provider_id: &str) -> Result<(), String> {
+    if matches!(
+        provider_id,
+        settings::DEEPGRAM_BANGLA_STT_PROVIDER_ID | settings::OPENAI_BANGLA_STT_PROVIDER_ID
+    ) {
+        Ok(())
+    } else {
+        Err("Unsupported Bangla transcription provider".to_string())
+    }
+}
+
 /// Select the provider used only by the Bangla cloud-STT path. Adding a new
 /// value here also requires registering its adapter in `bangla_transcription`;
 /// this command never changes local-model or English LLM configuration.
@@ -1087,9 +1098,7 @@ pub fn change_bangla_stt_provider_setting(
     app: AppHandle,
     provider_id: String,
 ) -> Result<(), String> {
-    if provider_id != "deepgram" {
-        return Err("Unsupported Bangla transcription provider".to_string());
-    }
+    check_bangla_stt_provider(&provider_id)?;
     let mut settings = settings::get_settings(&app);
     settings.bangla_stt_provider_id = provider_id;
     settings::write_settings(&app, settings);
@@ -1099,6 +1108,7 @@ pub fn change_bangla_stt_provider_setting(
 
 /// Store a Deepgram-compatible endpoint. This supports Deepgram regional or
 /// dedicated deployments without hard-coding a provider URL in actions.rs.
+/// OpenAI never uses it.
 #[tauri::command]
 #[specta::specta]
 pub fn change_bangla_stt_endpoint_setting(app: AppHandle, endpoint: String) -> Result<(), String> {
@@ -1116,14 +1126,19 @@ pub fn change_bangla_stt_endpoint_setting(app: AppHandle, endpoint: String) -> R
 }
 
 /// Store a user-provided Bangla STT credential in the existing redacted
-/// settings map. It is not printed by AppSettings' Debug implementation.
+/// settings map. It is not printed by AppSettings' Debug implementation. The
+/// provider is named by the caller, so a key can't be saved for another one if
+/// the selection changes meanwhile.
 #[tauri::command]
 #[specta::specta]
-pub fn change_bangla_stt_api_key_setting(app: AppHandle, api_key: String) -> Result<(), String> {
+pub fn change_bangla_stt_api_key_setting(
+    app: AppHandle,
+    provider_id: String,
+    api_key: String,
+) -> Result<(), String> {
+    check_bangla_stt_provider(&provider_id)?;
     let mut settings = settings::get_settings(&app);
-    settings
-        .bangla_stt_api_keys
-        .insert(settings.bangla_stt_provider_id.clone(), api_key);
+    settings.set_bangla_stt_api_key(provider_id, api_key);
     settings::write_settings(&app, settings);
     crate::tray::set_bangla_setup_warning(&app, false);
     Ok(())
@@ -1131,13 +1146,17 @@ pub fn change_bangla_stt_api_key_setting(app: AppHandle, api_key: String) -> Res
 
 #[tauri::command]
 #[specta::specta]
-pub fn change_bangla_stt_model_setting(app: AppHandle, model: String) -> Result<(), String> {
+pub fn change_bangla_stt_model_setting(
+    app: AppHandle,
+    provider_id: String,
+    model: String,
+) -> Result<(), String> {
+    check_bangla_stt_provider(&provider_id)?;
     let model = model.trim();
     if model.is_empty() {
         return Err("Bangla transcription model cannot be empty".to_string());
     }
     let mut settings = settings::get_settings(&app);
-    let provider_id = settings.bangla_stt_provider_id.clone();
     settings
         .bangla_stt_models
         .insert(provider_id, model.to_string());
@@ -1147,7 +1166,8 @@ pub fn change_bangla_stt_model_setting(app: AppHandle, model: String) -> Result<
 }
 
 /// Select whether the Bangla shortcut uploads a completed recording or sends
-/// recorder audio frames to Deepgram while the recording is active.
+/// recorder audio frames to Deepgram while the recording is active. Other
+/// providers always receive a completed recording.
 #[tauri::command]
 #[specta::specta]
 pub fn change_bangla_stt_mode_setting(

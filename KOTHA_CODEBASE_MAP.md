@@ -12,6 +12,7 @@
 | Checkpoint 2           | Complete: local capture followed by Deepgram Nova-3 batch Bangla STT |
 | Checkpoint 3           | Complete: optional LLM Romanization through Groq, Gemini, or OpenAI  |
 | Streaming mode         | Complete: optional Deepgram WebSocket transport with batch fallback  |
+| OpenAI transcription   | Complete: optional GPT-Transcribe, sent after stop (§5)              |
 | Diagnostic checkpoint  | Complete: session-only Debug Mode summary and detailed timing view   |
 | Recording safety limit | Complete: Bangla auto-finalizes after two wall-clock minutes         |
 | Visible outcomes       | Complete: failures shown on the pill and in the tray (§7)            |
@@ -52,6 +53,7 @@ Kotha/
     ├── bangla_transcription/
     │   ├── mod.rs                               # provider-neutral result/error/batch boundary
     │   ├── deepgram.rs                          # Deepgram Nova-3 batch HTTP adapter
+    │   ├── openai.rs                            # OpenAI GPT-Transcribe batch HTTP adapter
     │   ├── streaming.rs                         # bounded live-session lifecycle and fallback policy
     │   └── deepgram_streaming.rs                # Deepgram WebSocket protocol adapter
     ├── bangla_romanization.rs                   # provider-neutral LLM Romanization service
@@ -132,6 +134,7 @@ sequenceDiagram
 Important behavior:
 
 - Batch is the default: audio remains local while recording and upload begins only after stop.
+- Streaming exists only for Deepgram. `AppSettings::uses_bangla_streaming` decides it; with OpenAI the saved mode is kept but ignored.
 - Streaming sends 16 kHz mono frames that pass the configured recorder/VAD policy while recording. The complete captured recording remains in memory until the route finishes so one recoverable WebSocket failure can fall back to batch.
 - The recorder still supplies mono 16 kHz `Vec<f32>` samples and shared VAD, sounds, tray state, overlay, push-to-talk/toggle, and Escape cancellation behavior.
 - WebSocket/PCM work runs off the capture worker behind a bounded queue. Batch STT and Romanization run in the async action task. Cancellation aborts the live connection, drops later stages, and generation checks prevent a late paste.
@@ -169,7 +172,7 @@ Because Kotha only observes Fn, macOS still runs its own "Press 🌐 key to" act
 
 Escape is registered only while recording, so other apps keep it the rest of the time. `actions.rs` calls `shortcut/mod.rs::{register_cancel_shortcut, unregister_cancel_shortcut}` on start and stop. These only record the wanted state in `CANCEL_REQUESTED` and spawn `reconcile_cancel_shortcut`, which compares it with `CANCEL_REGISTERED` and applies the latest request under a lock. Do not go back to separate register and unregister tasks: after a very short recording they can run in the wrong order and leave Escape captured system-wide until Kotha quits. The cancel shortcut is disabled on Linux.
 
-## 5. Deepgram batch and streaming transcription
+## 5. Bangla transcription: Deepgram and OpenAI
 
 ### Boundary and contracts
 
@@ -182,18 +185,19 @@ Escape is registered only while recording, so other apps keep it the rest of the
 | `CancellationContext`         | Shared pull-based cancellation closure used by both cloud stages.                                     |
 | `CloudTranscriptionError`     | Stable, content-free error categories for UI/logging.                                                 |
 | `BanglaTranscriptionProvider` | Adapter trait: accepts `RecordedAudio`, settings, cancellation; returns `BanglaTranscript`.           |
-| `transcribe_bangla`           | Dispatches the configured provider. It does not call local `TranscriptionManager` on failure.         |
+| `transcribe_bangla`           | Dispatches the selected provider. On failure it tries no other provider and no local model.           |
+| `encode_wav`                  | In-memory 16 kHz mono 16-bit WAV, used by every batch adapter.                                        |
 
 The error categories are `missing_configuration`, `unsupported_provider`, `invalid_configuration`, `empty_audio`, `audio_too_long`, `offline`, `timeout`, `authentication`, `rate_limited`, `provider`, `malformed_response`, and `empty_transcript` (plus internal `cancelled`). Events and logs use only these codes—never a key, endpoint, audio, transcript, or response body.
 
-### Current Deepgram adapter
+### Deepgram adapter
 
 `src-tauri/src/bangla_transcription/deepgram.rs` implements `DeepgramNova3Provider`.
 
 - Provider ID: `deepgram`.
 - Request: `POST /v1/listen`, `Authorization: Token <user key>`, `Content-Type: audio/wav`.
 - Query: configured model (default `nova-3`), `language=bn`, `smart_format=true`.
-- Audio: a 16 kHz mono signed-16-bit PCM WAV built entirely in memory by `encode_wav`; the history WAV is written separately.
+- Audio: the WAV from `encode_wav`; the history WAV is written separately.
 - Response: `results.channels[0].alternatives[0].transcript` must be present and non-blank.
 - Network policy: 45-second connect/request timeout; request failures map to offline, timeout, or provider; 401/403 map to authentication and 429 to rate limit.
 
@@ -206,6 +210,17 @@ bangla_stt_api_keys["deepgram"]
 bangla_stt_models["deepgram"]
 bangla_stt_mode // Batch (default) or Streaming
 ```
+
+### OpenAI adapter
+
+`src-tauri/src/bangla_transcription/openai.rs` implements `OpenAiTranscribeProvider`. Provider ID: `openai`.
+
+- **Request:** `POST https://api.openai.com/v1/audio/transcriptions`, `Authorization: Bearer <user key>`, and a hand-built multipart form: `model` (`bangla_stt_models["openai"]`, default `gpt-transcribe`), `languages[]` = `bn` and `en`, and the WAV as `file`. The reply's `text` must be non-blank.
+- **The address is fixed.** `bangla_stt_endpoint` is Deepgram's and is never read here, because that would send an OpenAI key to another server. Redirects are not followed.
+- **One key for both steps.** The key is `bangla_romanization_api_keys["openai"]`. Read it with `AppSettings::bangla_stt_api_key` and save it with `set_bangla_stt_api_key`; `bangla_stt_api_keys` has no `openai` entry.
+- **Sent once,** with a 45-second limit and no retry, because every accepted request is billed.
+- **Errors use the status only,** never the body: 401/403 authentication, 404 invalid configuration (the model), 413 audio too long, 429 rate limit (also sent when the account has no credit), anything else provider.
+- An older Kotha does not know the `openai` provider and has no way to change it, so select Deepgram before installing one.
 
 ### Streaming manager and adapter
 
@@ -356,7 +371,7 @@ The menu bar icon is drawn by macOS in its own color (a template image), except 
 
 Kotha normally runs from the tray, so every Bangla failure is also shown outside the settings window:
 
-- **Overlay notice.** `overlay.rs::show_overlay_notice` shows a one-line message in the compact overlay (`notice` state in `RecordingOverlay.tsx`, text from `overlay.notice.*`) and hides it after 2–5 seconds. `bangla_notice.rs` is the single table that maps each STT error, Romanization fallback, paste failure, and microphone start failure to a message key, tone, duration, and a `setup_problem` flag. Fallback notices ("Pasted Bangla · …") are shown only after the paste call returns; a failed paste replaces the fallback notice. Cancellation shows nothing. With overlay style None, no notice is shown and the overlay is simply hidden.
+- **Overlay notice.** `overlay.rs::show_overlay_notice` shows a one-line message in the compact overlay (`notice` state in `RecordingOverlay.tsx`, text from `overlay.notice.*`) and hides it after 2–5 seconds. `bangla_notice.rs` is the single table that maps each STT error, Romanization fallback, paste failure, and microphone start failure to a message key, tone, duration, and a `setup_problem` flag. STT notices take the provider that failed, so they name Deepgram or OpenAI. Fallback notices ("Pasted Bangla · …") are shown only after the paste call returns; a failed paste replaces the fallback notice. Cancellation shows nothing. With overlay style None, no notice is shown and the overlay is simply hidden.
 - **Overlay generation counter.** Every overlay show and hide increments `OVERLAY_GENERATION`. Delayed hides (notice auto-hide and the 300 ms fade-out in `hide_recording_overlay`) only hide the window if nothing was shown since, so a stale timer cannot hide a newer recording's overlay.
 - **Tray warning.** A notice with `setup_problem` (missing/rejected key, invalid configuration, model unavailable, permission denied) raises `tray.rs::BANGLA_SETUP_WARNING`: the idle icon gets the warning badge and the menu shows "Bangla setup needs attention", which opens Models with বাংলা expanded: `App.tsx` handles the `open-settings-section` event's `"bangla"` value itself. The flag lives only in process memory and clears when any Bangla setting is saved (the ten setters in `shortcut/mod.rs`), when a later Bangla run pastes without a notice, or on restart. The colored Linux theme has no warning artwork, so only the menu item appears there.
 
@@ -368,9 +383,9 @@ Settings pages are wrapped in `ui/SettingsPage.tsx`, which switches the shared s
 
 The Bangla settings are the বাংলা section of the Models page, `src/components/settings/models/BanglaSection.tsx`:
 
-1. **Hearing Bangla:** Deepgram API key and when audio is sent (batch or streaming).
-2. **English letters:** the Groq/Gemini/OpenAI selector and provider-scoped API key. Hidden when Romanization is off.
-3. **Show connection details:** Deepgram endpoint and model, the provider-scoped Romanization model name, and the timeout.
+1. **Hearing Bangla:** Deepgram or OpenAI, its API key, and for Deepgram when audio is sent (batch or streaming).
+2. **English letters:** the Groq/Gemini/OpenAI selector and provider-scoped API key. The key field is hidden when OpenAI does both steps, because the one above is the same key. Hidden when Romanization is off.
+3. **Show connection details:** the Deepgram endpoint (Deepgram only), the hearing model, the provider-scoped Romanization model name, and the timeout.
 
 Romanization itself is turned on or off by **Write Bangla in** on the General page (`BanglaScript.tsx`). The saved keys and models are kept when it is off.
 
@@ -451,16 +466,17 @@ Start with `AudioRecordingManager::{try_start_recording, stop_recording, stop_re
 
 Relevant Rust tests live beside the code:
 
-- `bangla_transcription/mod.rs`: empty transcript, two-minute cap, and the setup check for both transports.
+- `bangla_transcription/mod.rs`: PCM WAV construction, empty transcript, two-minute cap, and the setup check for both providers and transports.
 - `managers/history.rs`: recognizing Bangla entries by file name.
-- `bangla_transcription/deepgram.rs`: PCM WAV construction, query parameters, nested response validation, status mapping, and a mock server checking token authentication plus binary upload.
+- `bangla_transcription/openai.rs`: mock servers checking the form, one request per failure, refused redirects, timeout, cancellation, and that the Deepgram key is never used.
+- `bangla_transcription/deepgram.rs`: query parameters, nested response validation, status mapping, and a mock server checking token authentication plus binary upload.
 - `bangla_transcription/deepgram_streaming.rs`: WebSocket URL/PCM encoding, final-segment ordering/de-duplication, recoverable empty results, mock-server auth/audio/finalization, and cancellation.
 - `bangla_transcription/streaming.rs`: batch-mode absence and terminal missing-credential behavior.
 - `bangla_romanization.rs`: provider-scoped settings, shared-prompt validation/injection, Groq structured-output selection, error mapping, JSON result validation, acceptance of residual Bangla characters, safe usage-metadata parsing, and rejection of invalid provider timing values.
 - `bangla_romanization/prepared.rs`: prompt first and only the text after, lost, slow, and silent connections, content-free server errors, closing on drop, changed settings, and which models are prepared.
 - `bangla_diagnostics.rs`: an exact serialized-field allowlist and the nullable clear-event contract.
 - `bangla_notice.rs`: notice mapping for every STT and Romanization error, setup-problem classification, silent cancellation, and that every notice key exists in the English translation resource.
-- `settings.rs`: Bangla binding/default migration, persisted Romanization opt-out, and provider maps without overwriting configured values.
+- `settings.rs`: Bangla binding/default migration, which provider streams, where each transcription key is kept, persisted Romanization opt-out, and provider maps without overwriting configured values.
 - `transcription_mode.rs` and `transcription_coordinator.rs`: Bangla mode identity, PTT/release behavior, and which recordings an Fn tap may start or stop.
 - `shortcut/double_tap.rs`: single, double, and triple tap timing, Fn combinations, typing between taps, and missed-event recovery.
 - `tray.rs`: every tray icon exists, and only the recording icon keeps its colors.

@@ -164,11 +164,16 @@ function App() {
   // Cloud STT failures use stable error codes rather than raw provider errors:
   // transport details can include private endpoint configuration or content.
   useEffect(() => {
-    const unlisten = listen<{ error_type: string }>(
+    const unlisten = listen<{ error_type: string; provider: string }>(
       "bangla-transcription-error",
       (event) => {
+        const { error_type, provider } = event.payload;
         toast.error(t("bangla.errors.title"), {
-          description: t(`bangla.errors.${event.payload.error_type}`, {
+          description: t(`bangla.errors.${error_type}`, {
+            context: provider,
+            service: t(`bangla.provider.${provider}`, {
+              defaultValue: provider,
+            }),
             defaultValue: t("bangla.errors.provider"),
           }),
         });

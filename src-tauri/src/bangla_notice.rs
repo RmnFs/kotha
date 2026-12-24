@@ -9,6 +9,7 @@
 use crate::bangla_romanization::RomanizationError;
 use crate::bangla_transcription::CloudTranscriptionError;
 use crate::overlay::OverlayNoticeKind;
+use crate::settings::OPENAI_BANGLA_STT_PROVIDER_ID;
 use std::time::Duration;
 
 const SETUP_NOTICE_DURATION: Duration = Duration::from_secs(5);
@@ -78,20 +79,37 @@ pub(crate) const PASTE_FAILED_COPIED_NOTICE: BanglaNotice = BanglaNotice {
 };
 
 /// Speech recognition failed, so nothing was pasted. `None` for cancellation,
-/// which the user triggered and needs no notice.
-pub(crate) fn stt_failure_notice(error: CloudTranscriptionError) -> Option<BanglaNotice> {
+/// which the user triggered and needs no notice. `provider_id` is the service
+/// that failed, so the message names the right one.
+pub(crate) fn stt_failure_notice(
+    error: CloudTranscriptionError,
+    provider_id: &str,
+) -> Option<BanglaNotice> {
     use CloudTranscriptionError as E;
+    let named = |deepgram: &'static str, openai: &'static str| {
+        if provider_id == OPENAI_BANGLA_STT_PROVIDER_ID {
+            openai
+        } else {
+            deepgram
+        }
+    };
     Some(match error {
         E::Cancelled => return None,
-        E::MissingConfiguration => BanglaNotice::setup("stt_key_missing"),
-        E::Authentication => BanglaNotice::setup("stt_key_rejected"),
+        E::MissingConfiguration => {
+            BanglaNotice::setup(named("stt_key_missing", "stt_openai_key_missing"))
+        }
+        E::Authentication => {
+            BanglaNotice::setup(named("stt_key_rejected", "stt_openai_key_rejected"))
+        }
         E::InvalidConfiguration | E::UnsupportedProvider => {
-            BanglaNotice::setup("stt_check_settings")
+            BanglaNotice::setup(named("stt_check_settings", "stt_openai_check_settings"))
         }
         E::Offline => BanglaNotice::error("stt_offline"),
-        E::Timeout => BanglaNotice::error("stt_timeout"),
-        E::RateLimited => BanglaNotice::error("stt_rate_limited"),
-        E::Provider | E::MalformedResponse => BanglaNotice::error("stt_provider_error"),
+        E::Timeout => BanglaNotice::error(named("stt_timeout", "stt_openai_timeout")),
+        E::RateLimited => BanglaNotice::error(named("stt_rate_limited", "stt_openai_rate_limited")),
+        E::Provider | E::MalformedResponse => {
+            BanglaNotice::error(named("stt_provider_error", "stt_openai_provider_error"))
+        }
         E::EmptyAudio | E::EmptyTranscript => BanglaNotice::info("no_speech"),
         E::AudioTooLong => BanglaNotice::error("recording_too_long"),
     })
@@ -187,6 +205,8 @@ mod tests {
         RomanizationError::EmptyResult,
     ];
 
+    const STT_PROVIDERS: [&str; 2] = ["deepgram", "openai"];
+
     fn translation_has_notice_key(key: &str) -> bool {
         let resource: serde_json::Value =
             serde_json::from_str(include_str!("../../src/i18n/locales/en/translation.json"))
@@ -196,7 +216,10 @@ mod tests {
 
     #[test]
     fn cancellation_never_shows_a_notice() {
-        assert_eq!(stt_failure_notice(CloudTranscriptionError::Cancelled), None);
+        assert_eq!(
+            stt_failure_notice(CloudTranscriptionError::Cancelled, "deepgram"),
+            None
+        );
         assert_eq!(
             romanization_fallback_notice(RomanizationError::Cancelled),
             None
@@ -211,7 +234,7 @@ mod tests {
             CloudTranscriptionError::InvalidConfiguration,
             CloudTranscriptionError::UnsupportedProvider,
         ] {
-            let notice = stt_failure_notice(error).unwrap();
+            let notice = stt_failure_notice(error, "openai").unwrap();
             assert!(notice.setup_problem, "{error:?} should be a setup problem");
             assert_eq!(notice.duration, SETUP_NOTICE_DURATION);
         }
@@ -222,10 +245,18 @@ mod tests {
             CloudTranscriptionError::Provider,
             CloudTranscriptionError::MalformedResponse,
         ] {
-            let notice = stt_failure_notice(error).unwrap();
+            let notice = stt_failure_notice(error, "openai").unwrap();
             assert!(!notice.setup_problem, "{error:?} is temporary");
             assert_eq!(notice.kind, OverlayNoticeKind::Error);
         }
+    }
+
+    #[test]
+    fn stt_notices_name_the_service_that_failed() {
+        let error = CloudTranscriptionError::Authentication;
+        let key = |provider| stt_failure_notice(error, provider).unwrap().message_key;
+        assert_eq!(key("deepgram"), "stt_key_rejected");
+        assert_eq!(key("openai"), "stt_openai_key_rejected");
     }
 
     #[test]
@@ -234,7 +265,7 @@ mod tests {
             CloudTranscriptionError::EmptyAudio,
             CloudTranscriptionError::EmptyTranscript,
         ] {
-            let notice = stt_failure_notice(error).unwrap();
+            let notice = stt_failure_notice(error, "openai").unwrap();
             assert_eq!(notice.kind, OverlayNoticeKind::Info);
             assert_eq!(notice.message_key, "no_speech");
             assert_eq!(notice.duration, BRIEF_NOTICE_DURATION);
@@ -275,7 +306,8 @@ mod tests {
     fn every_notice_key_has_an_english_message() {
         let mut keys: Vec<&str> = ALL_STT_ERRORS
             .into_iter()
-            .filter_map(stt_failure_notice)
+            .flat_map(|error| STT_PROVIDERS.map(|provider| stt_failure_notice(error, provider)))
+            .flatten()
             .chain(
                 ALL_ROMANIZATION_ERRORS
                     .into_iter()

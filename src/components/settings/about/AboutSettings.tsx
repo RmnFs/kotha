@@ -49,6 +49,9 @@ export const AboutSettings: React.FC = () => {
   const osType = useOsType();
   const { getSetting } = useSettings();
   const romanize = getSetting("bangla_romanization_enabled") ?? true;
+  const banglaService = t(
+    `bangla.provider.${getSetting("bangla_stt_provider_id") ?? "deepgram"}`,
+  );
   const [version, setVersion] = useState("");
 
   useEffect(() => {
@@ -83,6 +86,7 @@ export const AboutSettings: React.FC = () => {
           title={t("settings.general.languages.bangla")}
           description={t(
             `settings.about.privacy.${romanize ? "bangla" : "banglaScript"}`,
+            { service: banglaService },
           )}
           value={t("settings.about.privacy.online")}
         />
