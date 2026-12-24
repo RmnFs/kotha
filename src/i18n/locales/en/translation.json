@@ -119,6 +119,22 @@
         "checkFailed": "Failed to check permissions. Please try again.",
         "requestFailed": "Failed to request permission. Please try again."
       }
+    },
+    "bangla": {
+      "title": "Do you want to type in Bangla?",
+      "description": "You can change this later in Models.",
+      "on_device": {
+        "title": "On this device",
+        "description": "{{size}}, no key. Downloads while you use English."
+      },
+      "online": {
+        "title": "Online",
+        "description": "Needs a key. You add it next."
+      },
+      "not_now": {
+        "title": "Not now",
+        "description": "Set it up later in Models."
+      }
     }
   },
   "modelSelector": {
@@ -240,9 +256,15 @@
         "press": "Press to start and stop",
         "orHold": "Or hold {{keys}}.",
         "orPress": "Or press {{keys}}.",
-        "bangla": "Needs internet. Up to 2 minutes.",
-        "english": "Works offline, on this computer.",
-        "english_macos": "Works offline, on this Mac.",
+        "bangla": {
+          "onDevice": "Works offline, on this device. Up to 2 minutes.",
+          "onDeviceThenService": "Runs on this device. English letters need internet. Up to 2 minutes.",
+          "online": "Needs internet. Up to 2 minutes.",
+          "downloading": "The model is still downloading: {{percentage}}%.",
+          "missing": "Download a model in Models first.",
+          "notSetUp": "Set it up in Models first."
+        },
+        "english": "Works offline, on this device.",
         "englishDownloading": "The model is still downloading: {{percentage}}%.",
         "englishNoModel": "Choose a model in Models first."
       },
@@ -277,6 +299,8 @@
         "verifying": "Checking…",
         "extracting": "Unpacking…",
         "cancel": "Cancel",
+        "continue": "Continue",
+        "waiting": "{{percentage}}% · waiting for internet",
         "deleteTitle": "Delete model",
         "deleteConfirm": "Delete {{modelName}}? To use it again, you will have to put it back or download it.",
         "deleteActiveConfirm": "Delete {{modelName}}? You are using it now, so English dictation will stop until you choose another model.",
@@ -291,23 +315,71 @@
           "description": "Looks again in the models folder and the Hugging Face cache.",
           "button": "Look again"
         },
-        "footer": "Runs on this computer. Your voice is not sent anywhere.",
-        "footer_macos": "Runs on this Mac. Your voice is not sent anywhere.",
+        "footer": "Runs on this device. Your voice is not sent anywhere.",
         "missing": "Model missing",
         "downloading": "Downloading {{percentage}}%",
         "progress": "{{percentage}}% · {{speed}} MB/s"
       },
       "bangla": {
+        "engine": {
+          "title": "Run Bangla",
+          "description": {
+            "on_device": "No internet and no key needed.",
+            "online": "Needs internet and your own key.",
+            "not_set": "Choose one to start typing in Bangla."
+          },
+          "on_device": "On this device",
+          "online": "Online",
+          "onlineUntilReady": "Online keeps working until a model has downloaded.",
+          "readyToUse": "Bangla starts working when the download is ready."
+        },
+        "models": {
+          "flex_small": {
+            "name": "Flex small",
+            "description": "Recommended."
+          },
+          "flex_full": {
+            "name": "Flex full",
+            "description": "A bit more accurate."
+          },
+          "sravaani": {
+            "name": "SraVaani",
+            "description": "Fastest, but may miss words.",
+            "letters": "English letters need a key."
+          },
+          "partial": "{{percentage}}% downloaded."
+        },
+        "status": {
+          "notSetUp": "Not set up",
+          "missing": "Model missing",
+          "downloading": "Downloading {{percentage}}%"
+        },
+        "deleteActiveConfirm": "Delete {{modelName}}? You are using it now, so Bangla will stop until you choose another model or go online.",
+        "downloadFailed": {
+          "title": "Bangla download stopped",
+          "interrupted": "Check your internet, then press Continue in Models. What you have so far is kept.",
+          "no_space": "There is not enough free space on this device.",
+          "corrupt": "The file arrived damaged and was deleted. Please download it again."
+        },
         "hearing": "Hearing Bangla",
         "letters": "English letters",
         "connection": "Connection",
+        "flexHint": "Add a key, or use Flex. It writes English letters without one.",
+        "retired": "Groq is no longer available for Bangla. Choose a service.",
         "using": "{{first}}, then {{second}}",
         "footer": {
+          "onDevice": "Runs on this device. Your voice is not sent anywhere. Up to 2 minutes for each recording.",
+          "onDeviceThenService": "Your voice stays on this device. Only the text goes to {{service}}. Up to 2 minutes for each recording.",
+          "notSetUp": "Bangla will not record until you choose where it runs.",
+          "missing": "Bangla will not record until a model has downloaded.",
+          "chooseService": "You will get বাংলা script until you choose a service.",
           "ready": "Needs internet. Up to 2 minutes for each recording.",
           "sttKeyMissing": "Bangla will not record until you add your {{service}} key.",
           "llmKeyMissing": "You will get বাংলা script until you add a {{service}} key."
         }
-      }
+      },
+      "chooseService": "Choose a service",
+      "credits": "Model credits"
     },
     "sound": {
       "title": "Sound",
@@ -341,8 +413,7 @@
     },
     "advanced": {
       "groups": {
-        "app": "Kotha on your computer",
-        "app_macos": "Kotha on your Mac",
+        "app": "Kotha on this device",
         "typing": "Typing",
         "history": "History"
       },
@@ -418,7 +489,7 @@
       },
       "typingTool": {
         "title": "Typing tool",
-        "description": "Auto picks the best one on this computer.",
+        "description": "Auto picks the best one on this device.",
         "options": {
           "auto": "Auto"
         }
@@ -449,7 +520,7 @@
       },
       "modelUnload": {
         "title": "Free up memory",
-        "description": "When you have not used the model for a while.",
+        "description": "When you have not used a model for a while. Also for Bangla.",
         "options": {
           "never": "Never",
           "immediately": "Immediately",
@@ -545,8 +616,7 @@
       "retranscribeError": "Couldn't transcribe it",
       "recordingsFolder": {
         "title": "Recordings folder",
-        "description": "The audio files saved on this computer.",
-        "description_macos": "The audio files saved on this Mac."
+        "description": "The audio files saved on this device."
       }
     },
     "debug": {
@@ -587,14 +657,13 @@
       },
       "recordingRetention": {
         "title": "Delete old recordings",
-        "description": "Frees up space on your computer.",
+        "description": "Frees up space on this device.",
         "never": "Never",
         "preserveLimit": "Keep the latest {{count}} only",
         "days3": "After 3 days",
         "weeks2": "After 2 weeks",
         "months3": "After 3 months",
-        "placeholder": "Choose",
-        "description_macos": "Frees up space on your Mac."
+        "placeholder": "Choose"
       },
       "alwaysOnMicrophone": {
         "label": "Always-On Microphone",
@@ -684,11 +753,13 @@
         "description": "On GitHub."
       },
       "privacy": {
-        "english": "Your voice stays on this computer.",
-        "english_macos": "Your voice stays on this Mac.",
+        "english": "Your voice stays on this device.",
         "offline": "Offline",
+        "banglaOnDevice": "Your voice stays on this device.",
+        "banglaOnDeviceThenService": "Your voice stays on this device. The text goes to {{service}}.",
         "bangla": "Audio goes to {{service}}, text to the service you choose.",
         "banglaScript": "Audio goes to {{service}}.",
+        "banglaNotSetUp": "Not set up yet.",
         "online": "Online"
       },
       "appDataDirectory": {
@@ -704,10 +775,17 @@
           "title": "Handy",
           "description": "Kotha is based on this open-source app by CJ Pais and contributors."
         },
-        "ggml": {
-          "title": "ggml and transcribe.cpp",
-          "description": "They run English on your computer. Made by Georgi Gerganov and contributors.",
-          "description_macos": "They run English on your Mac. Made by Georgi Gerganov and contributors."
+        "flex": {
+          "title": "Built with Indic-Transcribe-Flex from Bodhan AI / AI4Bharat",
+          "description": "The Bangla models Flex small and Flex full."
+        },
+        "sravaani": {
+          "title": "SraVaani 1.5 by ARTPARK-IISc",
+          "description": "The Bangla model SraVaani."
+        },
+        "transcribeCpp": {
+          "title": "transcribe.cpp",
+          "description": "Runs speech models on this device. Uses ggml by Georgi Gerganov and contributors."
         }
       }
     }
@@ -731,14 +809,15 @@
       },
       "providers": {
         "deepgram": "Deepgram",
-        "groq": "Groq",
         "gemini": "Gemini",
-        "openai": "OpenAI"
+        "openai": "OpenAI",
+        "on_device": "On this device"
       },
       "transports": {
         "batch": "Batch",
         "streaming": "Streaming",
-        "streaming_batch_fallback": "Streaming → batch fallback"
+        "streaming_batch_fallback": "Streaming → batch fallback",
+        "on_device": "On this device"
       },
       "stopReasons": {
         "not_started": "Not started",
@@ -786,7 +865,6 @@
       "provider": {
         "title": "Service",
         "description": "Rewrites Bangla script in English letters.",
-        "groq": "Groq",
         "gemini": "Gemini",
         "openai": "OpenAI"
       },
@@ -818,7 +896,8 @@
         "provider_unavailable": "The Romanization provider is temporarily unavailable. The Bangla transcription was pasted instead.",
         "provider": "Romanization failed. The Bangla transcription was pasted instead.",
         "malformed_response": "Romanization returned an unexpected response. The Bangla transcription was pasted instead.",
-        "empty_result": "Romanization returned no text. The Bangla transcription was pasted instead."
+        "empty_result": "Romanization returned no text. The Bangla transcription was pasted instead.",
+        "service_retired": "Groq is no longer available for Bangla. Choose OpenAI or Gemini in Models, under বাংলা."
       }
     },
     "errors": {
@@ -837,13 +916,20 @@
       "rate_limited_openai": "OpenAI limit or credit reached. Check your OpenAI balance, or try again shortly.",
       "provider": "The Bangla transcription service could not process this recording.",
       "malformed_response": "The Bangla transcription service returned an unexpected response.",
-      "empty_transcript": "No Bangla speech was detected."
+      "empty_transcript": "No Bangla speech was detected.",
+      "notReadyTitle": "Bangla is not ready yet",
+      "not_set_up": "Choose where Bangla runs in Models, under বাংলা.",
+      "local_model_missing": "Download a Bangla model in Models, under বাংলা.",
+      "local_model_downloading": "The Bangla model is still downloading: {{percentage}}%.",
+      "local_model_load": "The Bangla model could not be opened. In Models, delete it and download it again.",
+      "local_engine": "The Bangla model stopped working on this recording. It is saved in History, so you can try again."
     },
     "provider": {
-      "title": "Service",
+      "title": "Service that hears Bangla",
       "description": "Deepgram is quicker. OpenAI hears words better.",
+      "openai": "OpenAI",
       "deepgram": "Deepgram",
-      "openai": "OpenAI"
+      "on_device": "On this device"
     },
     "apiKey": {
       "title": "{{service}} key",
@@ -859,7 +945,7 @@
     },
     "connectionDetails": {
       "title": "Show connection details",
-      "description": "Models, address and time limit."
+      "description": "Services, models, address and time limit."
     },
     "endpoint": {
       "title": "Deepgram address"

@@ -1,21 +1,19 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import type { ModelInfo } from "@/bindings";
 import type { ModelCardStatus } from "@/components/onboarding";
-import { formatModelSize } from "@/lib/utils/format";
-import {
-  getTranslatedModelDescription,
-  getTranslatedModelName,
-} from "@/lib/utils/modelTranslation";
 import { Button } from "../../ui/Button";
 import { SettingContainer } from "../../ui/SettingContainer";
 
 interface ModelRowProps {
-  model: ModelInfo;
-  status: ModelCardStatus;
+  name: string;
+  description: string;
+  /** Paused is an unfinished download that can continue. */
+  status: ModelCardStatus | "paused";
   percentage: number;
   /** MB/s, or 0 while unknown. */
   speed: number;
+  /** The download lost its connection and is trying again. */
+  waiting?: boolean;
   onUse: () => void;
   onDownload: () => void;
   onCancel: () => void;
@@ -23,26 +21,19 @@ interface ModelRowProps {
 }
 
 export const ModelRow: React.FC<ModelRowProps> = ({
-  model,
+  name,
+  description,
   status,
   percentage,
   speed,
+  waiting = false,
   onUse,
   onDownload,
   onCancel,
   onDelete,
 }) => {
   const { t } = useTranslation();
-  const name = getTranslatedModelName(model, t);
   const label = (action: string) => `${action}: ${name}`;
-
-  const description = [
-    getTranslatedModelDescription(model, t).replace(/[^.!?]$/, "$&."),
-    model.supports_streaming && t("settings.models.english.live"),
-    Number(model.size_mb) > 0 && `${formatModelSize(Number(model.size_mb))}.`,
-  ]
-    .filter(Boolean)
-    .join(" ");
 
   let controls: React.ReactNode;
   if (status === "downloading") {
@@ -63,12 +54,14 @@ export const ModelRow: React.FC<ModelRowProps> = ({
           />
         </div>
         <span className="text-sm font-semibold tabular-nums">
-          {speed > 0
-            ? t("settings.models.english.progress", {
-                percentage: rounded,
-                speed: speed.toFixed(1),
-              })
-            : `${rounded}%`}
+          {waiting
+            ? t("settings.models.english.waiting", { percentage: rounded })
+            : speed > 0
+              ? t("settings.models.english.progress", {
+                  percentage: rounded,
+                  speed: speed.toFixed(1),
+                })
+              : `${rounded}%`}
         </span>
         <Button
           variant="secondary"
@@ -109,6 +102,27 @@ export const ModelRow: React.FC<ModelRowProps> = ({
             {t("settings.models.english.use")}
           </Button>
         )}
+      </div>
+    );
+  } else if (status === "paused") {
+    controls = (
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button
+          variant="ghost"
+          size="row"
+          aria-label={label(t("common.delete"))}
+          onClick={onDelete}
+        >
+          {t("common.delete")}
+        </Button>
+        <Button
+          variant="secondary"
+          size="row"
+          aria-label={label(t("settings.models.english.continue"))}
+          onClick={onDownload}
+        >
+          {t("settings.models.english.continue")}
+        </Button>
       </div>
     );
   } else if (status === "downloadable") {

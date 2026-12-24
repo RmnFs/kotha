@@ -11,27 +11,40 @@ import { ModelStateEvent, RecordingErrorEvent } from "./lib/types/events";
 import "./App.css";
 import AccessibilityPermissions from "./components/AccessibilityPermissions";
 import SecureInputWarning from "./components/SecureInputWarning";
-import Onboarding, { AccessibilityOnboarding } from "./components/onboarding";
+import Onboarding, {
+  AccessibilityOnboarding,
+  BanglaOnboarding,
+  type BanglaChoice,
+} from "./components/onboarding";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Sidebar, SidebarSection, SECTIONS_CONFIG } from "./components/Sidebar";
-import { ModelsSettings } from "./components/settings";
+import { AboutSettings, ModelsSettings } from "./components/settings";
 import { WhatsNewGate } from "./components/whats-new";
 import { useSettings } from "./hooks/useSettings";
 import { useAutoSelectDownloadedModel } from "./hooks/useAutoSelectDownloadedModel";
 import { useSettingsStore } from "./stores/settingsStore";
 import { commands } from "@/bindings";
 
-type OnboardingStep = "accessibility" | "model" | "done";
+type OnboardingStep = "accessibility" | "model" | "bangla" | "done";
 
 const renderSettingsContent = (
   section: SidebarSection,
   banglaRequests: number,
+  showCredits: boolean,
+  onShowCredits: () => void,
 ) => {
   if (section === "models") {
     // A new key opens the section again when the page is already showing.
     return (
-      <ModelsSettings key={banglaRequests} banglaOpen={banglaRequests > 0} />
+      <ModelsSettings
+        key={banglaRequests}
+        banglaOpen={banglaRequests > 0}
+        onShowCredits={onShowCredits}
+      />
     );
+  }
+  if (section === "about") {
+    return <AboutSettings showCredits={showCredits} />;
   }
   const ActiveComponent =
     SECTIONS_CONFIG[section]?.component || SECTIONS_CONFIG.general.component;
@@ -51,6 +64,8 @@ function App() {
   // How often the menu bar has asked for the Bangla setup since the user last
   // chose a page. Above zero, Models opens with বাংলা expanded.
   const [banglaRequests, setBanglaRequests] = useState(0);
+  // About was opened from "Model credits", so it starts at the credits.
+  const [showCredits, setShowCredits] = useState(false);
   const { settings, updateSetting } = useSettings();
   const refreshAudioDevices = useSettingsStore(
     (state) => state.refreshAudioDevices,
@@ -164,21 +179,29 @@ function App() {
   // Cloud STT failures use stable error codes rather than raw provider errors:
   // transport details can include private endpoint configuration or content.
   useEffect(() => {
-    const unlisten = listen<{ error_type: string; provider: string }>(
-      "bangla-transcription-error",
-      (event) => {
-        const { error_type, provider } = event.payload;
-        toast.error(t("bangla.errors.title"), {
-          description: t(`bangla.errors.${error_type}`, {
-            context: provider,
-            service: t(`bangla.provider.${provider}`, {
-              defaultValue: provider,
-            }),
-            defaultValue: t("bangla.errors.provider"),
+    const unlisten = listen<{
+      error_type: string;
+      provider: string;
+      percentage: number | null;
+    }>("bangla-transcription-error", (event) => {
+      const { error_type, provider, percentage } = event.payload;
+      const notReady = [
+        "not_set_up",
+        "local_model_missing",
+        "local_model_downloading",
+      ].includes(error_type);
+      const show = notReady ? toast.info : toast.error;
+      show(t(`bangla.errors.${notReady ? "notReadyTitle" : "title"}`), {
+        description: t(`bangla.errors.${error_type}`, {
+          percentage,
+          context: provider,
+          service: t(`bangla.provider.${provider}`, {
+            defaultValue: provider,
           }),
-        });
-      },
-    );
+          defaultValue: t("bangla.errors.provider"),
+        }),
+      });
+    });
     return () => {
       unlisten.then((fn) => fn());
     };
@@ -324,8 +347,15 @@ function App() {
     setOnboardingStep(isReturningUser ? "done" : "model");
   };
 
-  const handleModelSelected = () => {
-    // Transition to main app - user has started a download
+  // The English model is ready, so the Bangla download cannot slow it down.
+  const handleModelSelected = () => setOnboardingStep("bangla");
+
+  const handleBanglaChosen = (choice: BanglaChoice) => {
+    // Online still needs a key, so go straight to where it is added.
+    if (choice === "online") {
+      setCurrentSection("models");
+      setBanglaRequests(1);
+    }
     setOnboardingStep("done");
   };
 
@@ -366,6 +396,8 @@ function App() {
     );
   } else if (onboardingStep === "model") {
     content = <Onboarding onModelSelected={handleModelSelected} />;
+  } else if (onboardingStep === "bangla") {
+    content = <BanglaOnboarding onComplete={handleBanglaChosen} />;
   } else {
     content = (
       <div className="h-screen flex flex-col select-none cursor-default bg-background text-text">
@@ -379,6 +411,7 @@ function App() {
             onSectionChange={(section) => {
               setCurrentSection(section);
               setBanglaRequests(0);
+              setShowCredits(false);
             }}
           />
           {/* Scrollable content area */}
@@ -391,7 +424,15 @@ function App() {
               <div className="flex flex-col items-center px-[clamp(1.25rem,4vw,2.5rem)] py-7 gap-5">
                 <AccessibilityPermissions />
                 <SecureInputWarning />
-                {renderSettingsContent(currentSection, banglaRequests)}
+                {renderSettingsContent(
+                  currentSection,
+                  banglaRequests,
+                  showCredits,
+                  () => {
+                    setCurrentSection("about");
+                    setShowCredits(true);
+                  },
+                )}
               </div>
             </div>
           </div>

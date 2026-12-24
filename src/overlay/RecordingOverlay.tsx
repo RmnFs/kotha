@@ -33,6 +33,8 @@ interface ShowOverlayEvent {
 interface OverlayNotice {
   kind: "error" | "warning" | "info";
   message_key: string;
+  /** Download progress, for the message that shows it. */
+  percentage: number | null;
 }
 
 // Number of reactive bars in the waveform (the simple, smoothed style shared by
@@ -315,6 +317,7 @@ const RecordingOverlay: React.FC = () => {
             <NoticeIcon className="snotice-icon" aria-hidden="true" />
             <span className="snotice-text">
               {t(`overlay.notice.${notice.message_key}`, {
+                percentage: notice.percentage,
                 defaultValue: t("overlay.notice.generic_error"),
               })}
             </span>

@@ -8,10 +8,13 @@ import { EnglishSection } from "./EnglishSection";
 interface ModelsSettingsProps {
   /** Open the বাংলা section, for the menu bar's setup warning. */
   banglaOpen?: boolean;
+  /** Open About at its credits. */
+  onShowCredits?: () => void;
 }
 
 export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
   banglaOpen = false,
+  onShowCredits = () => {},
 }) => {
   const { t } = useTranslation();
   const loading = useModelStore((state) => state.loading);
@@ -31,6 +34,7 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
         <BanglaSection
           open={showBangla}
           onToggle={() => setShowBangla(!showBangla)}
+          onShowCredits={onShowCredits}
         />
       </div>
     </SettingsPage>

@@ -4,13 +4,13 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import type { ModelInfo } from "@/bindings";
 import type { ModelCardStatus } from "@/components/onboarding";
-import { useOsType } from "@/hooks/useOsType";
 import { supportsLanguageCode } from "@/lib/constants/languages";
+import { formatModelSize } from "@/lib/utils/format";
 import {
   getTranslatedModelDescription,
   getTranslatedModelName,
 } from "@/lib/utils/modelTranslation";
-import { useModelStore } from "@/stores/modelStore";
+import { useEnglishDownloadId, useModelStore } from "@/stores/modelStore";
 import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Input";
 import { SettingContainer } from "../../ui/SettingContainer";
@@ -35,7 +35,6 @@ export const EnglishSection: React.FC<EnglishSectionProps> = ({
   onToggle,
 }) => {
   const { t } = useTranslation();
-  const osType = useOsType();
   const [showAll, setShowAll] = useState(false);
   const [query, setQuery] = useState("");
   const [switchingId, setSwitchingId] = useState<string | null>(null);
@@ -96,6 +95,15 @@ export const EnglishSection: React.FC<EnglishSectionProps> = ({
         Number(a.is_custom) - Number(b.is_custom),
     );
 
+  const describe = (model: ModelInfo) =>
+    [
+      getTranslatedModelDescription(model, t).replace(/[^.!?]$/, "$&."),
+      model.supports_streaming && t("settings.models.english.live"),
+      Number(model.size_mb) > 0 && `${formatModelSize(Number(model.size_mb))}.`,
+    ]
+      .filter(Boolean)
+      .join(" ");
+
   const showStoreError = () => {
     const { error } = useModelStore.getState();
     if (error) toast.error(error);
@@ -132,7 +140,7 @@ export const EnglishSection: React.FC<EnglishSectionProps> = ({
     }
   };
 
-  const downloadingId = Object.keys(downloadingModels)[0];
+  const downloadingId = useEnglishDownloadId();
   const status = activeModel
     ? t("settings.models.ready")
     : downloadingId
@@ -153,7 +161,7 @@ export const EnglishSection: React.FC<EnglishSectionProps> = ({
       }
       status={status}
       problem={!activeModel && !downloadingId}
-      footer={t("settings.models.english.footer", { context: osType })}
+      footer={t("settings.models.english.footer")}
       open={open}
       onToggle={onToggle}
     >
@@ -172,7 +180,8 @@ export const EnglishSection: React.FC<EnglishSectionProps> = ({
         {visibleModels.map((model) => (
           <ModelRow
             key={model.id}
-            model={model}
+            name={getTranslatedModelName(model, t)}
+            description={describe(model)}
             status={statusOf(model)}
             percentage={downloadProgress[model.id]?.percentage ?? 0}
             speed={downloadStats[model.id]?.speed ?? 0}

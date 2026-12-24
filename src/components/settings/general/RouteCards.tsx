@@ -1,9 +1,13 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
+import { useBangla } from "../../../hooks/useBangla";
 import { useOsType } from "../../../hooks/useOsType";
 import { useSettings } from "../../../hooks/useSettings";
 import { formatKeycaps, getKeycaps } from "../../../lib/utils/keyboard";
-import { useModelStore } from "../../../stores/modelStore";
+import {
+  useEnglishDownloadId,
+  useModelStore,
+} from "../../../stores/modelStore";
 
 interface RouteCardProps {
   name: string;
@@ -69,8 +73,8 @@ export const RouteCards: React.FC = () => {
   const { t } = useTranslation();
   const osType = useOsType();
   const { getSetting } = useSettings();
-  const { currentModel, downloadingModels, downloadProgress, loading } =
-    useModelStore();
+  const { currentModel, downloadProgress, loading } = useModelStore();
+  const bangla = useBangla();
 
   const bindings = getSetting("bindings") ?? {};
   const hold = getSetting("push_to_talk") ?? false;
@@ -82,10 +86,10 @@ export const RouteCards: React.FC = () => {
     order === "off" ? null : order === first ? 2 : 3;
 
   // A new user lands here while the first model is still downloading.
-  const downloadingId = Object.keys(downloadingModels)[0];
+  const downloadingId = useEnglishDownloadId();
   const englishNote =
     loading || currentModel
-      ? t("settings.general.cards.english", { context: osType })
+      ? t("settings.general.cards.english")
       : downloadingId
         ? t("settings.general.cards.englishDownloading", {
             percentage: Math.round(
@@ -94,6 +98,17 @@ export const RouteCards: React.FC = () => {
           })
         : t("settings.general.cards.englishNoModel");
 
+  const banglaNote =
+    bangla.problem === "notSetUp" ||
+    bangla.problem === "missing" ||
+    bangla.problem === "downloading"
+      ? bangla.problem
+      : !bangla.onDevice
+        ? "online"
+        : bangla.usesLetterService
+          ? "onDeviceThenService"
+          : "onDevice";
+
   return (
     <div className="flex flex-wrap gap-3">
       <RouteCard
@@ -101,7 +116,13 @@ export const RouteCards: React.FC = () => {
         shortcut={bindings.transcribe_bangla_romanized?.current_binding ?? ""}
         taps={taps("bangla_and_local")}
         hold={hold}
-        note={t("settings.general.cards.bangla")}
+        note={
+          loading
+            ? ""
+            : t(`settings.general.cards.bangla.${banglaNote}`, {
+                percentage: bangla.downloadPercentage,
+              })
+        }
         className="bg-brand text-white"
       />
       <RouteCard

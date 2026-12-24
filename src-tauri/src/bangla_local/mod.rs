@@ -20,9 +20,6 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use transcribe_cpp::CancelToken;
 
-/// Tells an open settings window that the backend changed a Bangla setting.
-const SETTINGS_CHANGED_EVENT: &str = "bangla-settings-changed";
-
 /// One on-device model as the settings window shows it.
 #[derive(Clone, Debug, Serialize, Type)]
 pub struct BanglaModelInfo {
@@ -238,8 +235,12 @@ pub(crate) fn delete(app: &AppHandle, model: BanglaLocalModel) -> Result<(), Str
         .map_err(|error| error.to_string())
 }
 
+/// Tell an open settings window that the backend changed a Bangla setting.
 fn notify_settings_changed(app: &AppHandle) {
-    let _ = app.emit(SETTINGS_CHANGED_EVENT, ());
+    let _ = app.emit(
+        "settings-changed",
+        serde_json::json!({ "setting": "bangla_engine" }),
+    );
 }
 
 fn request_download(settings: &mut AppSettings, model: BanglaLocalModel) {

@@ -1,16 +1,25 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { commands } from "@/bindings";
-import { useOsType } from "@/hooks/useOsType";
-import { useSettings } from "@/hooks/useSettings";
+import { useBangla } from "@/hooks/useBangla";
 import { SettingsGroup } from "../../ui/SettingsGroup";
 import { SettingsPage } from "../../ui/SettingsPage";
 import { SettingContainer } from "../../ui/SettingContainer";
 import { Button } from "../../ui/Button";
 import { FolderRow } from "../FolderRow";
 import { ShowWhatsNewOnUpdate } from "../ShowWhatsNewOnUpdate";
+
+const CREDITS = [
+  { id: "flex", url: "https://huggingface.co/rmnfs/kotha-bangla-flex" },
+  { id: "sravaani", url: "https://huggingface.co/rmnfs/kotha-bangla-sravaani" },
+  {
+    id: "transcribeCpp",
+    url: "https://github.com/handy-computer/transcribe.cpp",
+  },
+  { id: "handy", url: "https://github.com/cjpais/Handy" },
+];
 
 interface InfoRowProps {
   title: string;
@@ -44,15 +53,34 @@ const InfoRow: React.FC<InfoRowProps> = ({
   );
 };
 
-export const AboutSettings: React.FC = () => {
+interface AboutSettingsProps {
+  /** Start at the credits, for the link under the Bangla models. */
+  showCredits?: boolean;
+}
+
+export const AboutSettings: React.FC<AboutSettingsProps> = ({
+  showCredits = false,
+}) => {
   const { t } = useTranslation();
-  const osType = useOsType();
-  const { getSetting } = useSettings();
-  const romanize = getSetting("bangla_romanization_enabled") ?? true;
-  const banglaService = t(
-    `bangla.provider.${getSetting("bangla_stt_provider_id") ?? "deepgram"}`,
-  );
+  const { engine, onDevice, letters, usesLetterService, ...bangla } =
+    useBangla();
   const [version, setVersion] = useState("");
+  const credits = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (showCredits) credits.current?.scrollIntoView();
+  }, [showCredits]);
+
+  const banglaPrivacy =
+    engine === "not_set"
+      ? "banglaNotSetUp"
+      : onDevice
+        ? usesLetterService && bangla.letterProvider
+          ? "banglaOnDeviceThenService"
+          : "banglaOnDevice"
+        : letters
+          ? "bangla"
+          : "banglaScript";
 
   useEffect(() => {
     getVersion()
@@ -79,16 +107,21 @@ export const AboutSettings: React.FC = () => {
       <SettingsGroup title={t("settings.about.groups.privacy")}>
         <InfoRow
           title={t("settings.general.languages.english")}
-          description={t("settings.about.privacy.english", { context: osType })}
+          description={t("settings.about.privacy.english")}
           value={t("settings.about.privacy.offline")}
         />
         <InfoRow
           title={t("settings.general.languages.bangla")}
-          description={t(
-            `settings.about.privacy.${romanize ? "bangla" : "banglaScript"}`,
-            { service: banglaService },
-          )}
-          value={t("settings.about.privacy.online")}
+          description={t(`settings.about.privacy.${banglaPrivacy}`, {
+            service: onDevice ? bangla.letterService : bangla.sttService,
+          })}
+          value={
+            banglaPrivacy === "banglaNotSetUp"
+              ? undefined
+              : t(
+                  `settings.about.privacy.${banglaPrivacy === "banglaOnDevice" ? "offline" : "online"}`,
+                )
+          }
         />
       </SettingsGroup>
 
@@ -105,19 +138,22 @@ export const AboutSettings: React.FC = () => {
         />
       </SettingsGroup>
 
-      <SettingsGroup title={t("settings.about.groups.credits")}>
-        <InfoRow
-          title={t("settings.about.acknowledgments.handy.title")}
-          description={t("settings.about.acknowledgments.handy.description")}
-          url="https://github.com/cjpais/Handy"
-        />
-        <InfoRow
-          title={t("settings.about.acknowledgments.ggml.title")}
-          description={t("settings.about.acknowledgments.ggml.description", {
-            context: osType,
-          })}
-        />
-      </SettingsGroup>
+      {/* The Flex licence requires its line to be at least as prominent as any
+          other credit, so they all use the same row and are always visible. */}
+      <div ref={credits}>
+        <SettingsGroup title={t("settings.about.groups.credits")}>
+          {CREDITS.map(({ id, url }) => (
+            <InfoRow
+              key={id}
+              title={t(`settings.about.acknowledgments.${id}.title`)}
+              description={t(
+                `settings.about.acknowledgments.${id}.description`,
+              )}
+              url={url}
+            />
+          ))}
+        </SettingsGroup>
+      </div>
     </SettingsPage>
   );
 };

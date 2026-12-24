@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { Dropdown } from "../ui/Dropdown";
 import { SettingContainer } from "../ui/SettingContainer";
 import { useSettings } from "../../hooks/useSettings";
-import { useOsType } from "../../hooks/useOsType";
 import { RecordingRetentionPeriod } from "@/bindings";
 
 interface RecordingRetentionPeriodProps {
@@ -15,7 +14,6 @@ export const RecordingRetentionPeriodSelector: React.FC<RecordingRetentionPeriod
   React.memo(({ descriptionMode = "tooltip", grouped = false }) => {
     const { t } = useTranslation();
     const { getSetting, updateSetting, isUpdating } = useSettings();
-    const osType = useOsType();
 
     const selectedRetentionPeriod =
       getSetting("recording_retention_period") || "never";
@@ -47,9 +45,7 @@ export const RecordingRetentionPeriodSelector: React.FC<RecordingRetentionPeriod
     return (
       <SettingContainer
         title={t("settings.debug.recordingRetention.title")}
-        description={t("settings.debug.recordingRetention.description", {
-          context: osType,
-        })}
+        description={t("settings.debug.recordingRetention.description")}
         descriptionMode={descriptionMode}
         grouped={grouped}
       >

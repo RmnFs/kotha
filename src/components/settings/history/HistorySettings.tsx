@@ -246,9 +246,7 @@ export const HistorySettings: React.FC = () => {
       <SettingsGroup>
         <FolderRow
           title={t("settings.history.recordingsFolder.title")}
-          description={t("settings.history.recordingsFolder.description", {
-            context: osType,
-          })}
+          description={t("settings.history.recordingsFolder.description")}
           open={commands.openRecordingsFolder}
         />
       </SettingsGroup>

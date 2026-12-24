@@ -2,7 +2,8 @@ import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
 import { produce } from "immer";
 import { listen } from "@tauri-apps/api/event";
-import { commands, type ModelInfo } from "@/bindings";
+import { commands, type BanglaModelInfo, type ModelInfo } from "@/bindings";
+import i18n from "@/i18n";
 import { toast } from "sonner";
 
 interface DownloadProgress {
@@ -21,11 +22,15 @@ interface DownloadStats {
 
 // Using Record instead of Set/Map for Immer compatibility
 interface ModelsStore {
+  /** Models for English. The Bangla ones are kept apart in `banglaModels`. */
   models: ModelInfo[];
+  banglaModels: BanglaModelInfo[];
   currentModel: string;
   downloadingModels: Record<string, true>;
   verifyingModels: Record<string, true>;
   extractingModels: Record<string, true>;
+  /** Downloads that lost their connection and will continue by themselves. */
+  reconnectingModels: Record<string, true>;
   downloadProgress: Record<string, DownloadProgress>;
   downloadStats: Record<string, DownloadStats>;
   loading: boolean;
@@ -58,10 +63,12 @@ interface ModelsStore {
 export const useModelStore = create<ModelsStore>()(
   subscribeWithSelector((set, get) => ({
     models: [],
+    banglaModels: [],
     currentModel: "",
     downloadingModels: {},
     verifyingModels: {},
     extractingModels: {},
+    reconnectingModels: {},
     downloadProgress: {},
     downloadStats: {},
     loading: true,
@@ -77,7 +84,11 @@ export const useModelStore = create<ModelsStore>()(
 
     loadModels: async () => {
       try {
-        const result = await commands.getAvailableModels();
+        const [result, banglaModels] = await Promise.all([
+          commands.getAvailableModels(),
+          commands.getBanglaModels(),
+        ]);
+        set({ banglaModels });
         if (result.status === "ok") {
           set({ models: result.data, error: null });
 
@@ -85,7 +96,7 @@ export const useModelStore = create<ModelsStore>()(
           set(
             produce((state) => {
               const backendDownloading: Record<string, true> = {};
-              result.data
+              [...result.data, ...banglaModels]
                 .filter((m) => m.is_downloading)
                 .forEach((m) => {
                   backendDownloading[m.id] = true;
@@ -279,6 +290,7 @@ export const useModelStore = create<ModelsStore>()(
         set(
           produce((state) => {
             state.downloadProgress[progress.model_id] = progress;
+            delete state.reconnectingModels[progress.model_id];
           }),
         );
 
@@ -319,10 +331,19 @@ export const useModelStore = create<ModelsStore>()(
         );
       });
 
+      listen<string>("model-download-reconnecting", (event) => {
+        set(
+          produce((state) => {
+            state.reconnectingModels[event.payload] = true;
+          }),
+        );
+      });
+
       listen<string>("model-download-complete", (event) => {
         const modelId = event.payload;
         set(
           produce((state) => {
+            delete state.reconnectingModels[modelId];
             delete state.downloadingModels[modelId];
             delete state.verifyingModels[modelId];
             delete state.downloadProgress[modelId];
@@ -332,20 +353,30 @@ export const useModelStore = create<ModelsStore>()(
         get().loadModels();
       });
 
-      listen<{ model_id: string; error: string }>(
+      // `reason` comes only with the Bangla models.
+      listen<{ model_id: string; error: string; reason?: string }>(
         "model-download-failed",
         (event) => {
-          const { model_id: modelId, error } = event.payload;
+          const { model_id: modelId, error, reason } = event.payload;
           set(
             produce((state) => {
               delete state.downloadingModels[modelId];
+              delete state.reconnectingModels[modelId];
               delete state.verifyingModels[modelId];
               delete state.downloadProgress[modelId];
               delete state.downloadStats[modelId];
               state.error = error;
             }),
           );
-          toast.error(error);
+          if (reason) {
+            const key = "settings.models.bangla.downloadFailed";
+            toast.error(i18n.t(`${key}.title`), {
+              description: i18n.t(`${key}.${reason}`),
+            });
+            get().loadModels();
+          } else {
+            toast.error(error);
+          }
         },
       );
 
@@ -404,6 +435,7 @@ export const useModelStore = create<ModelsStore>()(
         set(
           produce((state) => {
             delete state.downloadingModels[modelId];
+            delete state.reconnectingModels[modelId];
             delete state.verifyingModels[modelId];
             delete state.downloadProgress[modelId];
             delete state.downloadStats[modelId];
@@ -429,3 +461,11 @@ export const useModelStore = create<ModelsStore>()(
     },
   })),
 );
+
+/** The English model that is downloading, if any. */
+export const useEnglishDownloadId = (): string | undefined =>
+  useModelStore((state) =>
+    Object.keys(state.downloadingModels).find(
+      (id) => !state.banglaModels.some((model) => model.id === id),
+    ),
+  );

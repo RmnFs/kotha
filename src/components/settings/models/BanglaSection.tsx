@@ -2,282 +2,141 @@ import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { commands } from "@/bindings";
-import { useSettings } from "../../../hooks/useSettings";
-import { DraftInput } from "../../ui/DraftInput";
+import { useBangla } from "@/hooks/useBangla";
+import { useSettings } from "@/hooks/useSettings";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { SettingContainer } from "../../ui/SettingContainer";
-import { SettingsGroup } from "../../ui/SettingsGroup";
-import { ToggleSwitch } from "../../ui/ToggleSwitch";
 import { SettingsRowsContext } from "../../ui/settingsRows";
 import { BanglaDiagnosticCard } from "../bangla/BanglaDiagnosticCard";
+import { BanglaModels } from "./BanglaModels";
+import {
+  ConnectionDetails,
+  HearingService,
+  LetterService,
+} from "./BanglaServices";
 import { ModelSection } from "./ModelSection";
 
-const STT_PROVIDERS = ["deepgram", "openai"];
-const ROMANIZATION_PROVIDERS = ["groq", "gemini", "openai"];
+type Place = "on_device" | "online";
 
 interface BanglaSectionProps {
   open: boolean;
   onToggle: () => void;
+  onShowCredits: () => void;
 }
 
 /**
- * Bangla cloud transcription is deliberately independent from the local models
- * and from English post-processing. This section owns the keys, services and
- * connection details for both of its steps.
+ * Where Bangla runs, and what that needs: a model on this device, or keys for
+ * online services. Looking at On this device does not switch to it until a
+ * model is there, so Online keeps working during the download.
  */
 export const BanglaSection: React.FC<BanglaSectionProps> = ({
   open,
   onToggle,
+  onShowCredits,
 }) => {
   const { t } = useTranslation();
-  const { settings, refreshSettings, getSetting, updateSetting, isUpdating } =
-    useSettings();
-  const [showConnection, setShowConnection] = useState(false);
+  const { settings, refreshSettings } = useSettings();
+  const bangla = useBangla();
+  const { engine, onDevice, letterService, problem, sttService } = bangla;
+  const [chosenPlace, setChosenPlace] = useState<Place | null>(null);
+  const place: Place | null =
+    chosenPlace ??
+    (bangla.pendingModel ? "on_device" : engine === "not_set" ? null : engine);
 
-  const sttProvider = settings?.bangla_stt_provider_id ?? "deepgram";
-  const sttUsesOpenAi = sttProvider === "openai";
-  // OpenAI has one key for both steps, stored with the Romanization keys.
-  const sttKey =
-    (sttUsesOpenAi
-      ? settings?.bangla_romanization_api_keys
-      : settings?.bangla_stt_api_keys)?.[sttProvider] ?? "";
-  const sttModel = settings?.bangla_stt_models?.[sttProvider] ?? "";
-  const romanize = getSetting("bangla_romanization_enabled") ?? true;
-  const llmProvider = settings?.bangla_romanization_provider_id ?? "gemini";
-  const llmKey = settings?.bangla_romanization_api_keys?.[llmProvider] ?? "";
-  const llmModel = settings?.bangla_romanization_models?.[llmProvider] ?? "";
-  const service = t(`bangla.romanization.provider.${llmProvider}`);
-
-  const sttService = t(`bangla.provider.${sttProvider}`, {
-    defaultValue: sttProvider,
-  });
-  const sharesKey = romanize && sttUsesOpenAi && llmProvider === "openai";
-  const missingService = !sttKey.trim()
-    ? sttService
-    : romanize && !llmKey.trim()
-      ? service
-      : null;
-  const footer = !sttKey.trim()
-    ? t("settings.models.bangla.footer.sttKeyMissing", { service: sttService })
-    : missingService
-      ? t("settings.models.bangla.footer.llmKeyMissing", { service })
-      : t("settings.models.bangla.footer.ready");
-
-  const save = async (
-    operation: Promise<{ status: string; error?: string }>,
-  ) => {
+  const choose = async (next: Place) => {
+    setChosenPlace(next);
     try {
-      const result = await operation;
-      if (result.status === "error") throw new Error(result.error);
+      if (next === "online") {
+        await commands.useBanglaOnline();
+      } else {
+        const ready = bangla.models.filter((model) => model.is_downloaded);
+        const model =
+          ready.find(({ model }) => model === bangla.localModel) ?? ready[0];
+        if (!model) return;
+        const result = await commands.useBanglaModel(model.model);
+        if (result.status === "error") throw new Error(result.error);
+      }
     } catch (error) {
       toast.error(t("bangla.errors.save"), { description: String(error) });
     }
     await refreshSettings();
   };
 
+  const modelName = t(
+    `settings.models.bangla.models.${bangla.localModel}.name`,
+  );
+  const first = onDevice ? modelName : sttService;
+  const using =
+    engine === "not_set"
+      ? t("settings.models.bangla.status.notSetUp")
+      : letterService &&
+          bangla.usesLetterService &&
+          !(engine === "online" && letterService === sttService)
+        ? t("settings.models.bangla.using", { first, second: letterService })
+        : first;
+
+  const status = {
+    notSetUp: "",
+    downloading: t("settings.models.bangla.status.downloading", {
+      percentage: bangla.downloadPercentage,
+    }),
+    missing: t("settings.models.bangla.status.missing"),
+    sttKeyMissing: t("settings.models.keyMissing", { service: sttService }),
+    chooseService: t("settings.models.chooseService"),
+    llmKeyMissing: t("settings.models.keyMissing", { service: letterService }),
+    ready: t("settings.models.ready"),
+  }[problem ?? "ready"];
+
+  const footerKey =
+    problem === "downloading"
+      ? "missing"
+      : (problem ??
+        (!onDevice
+          ? "ready"
+          : bangla.usesLetterService
+            ? "onDeviceThenService"
+            : "onDevice"));
+
   return (
     <ModelSection
       title="বাংলা"
-      using={
-        romanize
-          ? t("settings.models.bangla.using", {
-              first: sttService,
-              second: service,
-            })
-          : sttService
+      using={using}
+      status={status}
+      problem={
+        problem !== null && problem !== "downloading" && problem !== "notSetUp"
       }
-      status={
-        missingService
-          ? t("settings.models.keyMissing", { service: missingService })
-          : t("settings.models.ready")
-      }
-      problem={missingService !== null}
-      footer={footer}
+      footer={t(`settings.models.bangla.footer.${footerKey}`, {
+        service: problem === "sttKeyMissing" ? sttService : letterService,
+      })}
       open={open}
       onToggle={onToggle}
     >
-      <SettingsGroup nested title={t("settings.models.bangla.hearing")}>
+      <div className="flex flex-col">
         <SettingContainer
-          title={t("bangla.provider.title")}
-          description={t("bangla.provider.description")}
+          title={t("settings.models.bangla.engine.title")}
+          description={t(
+            `settings.models.bangla.engine.description.${place ?? "not_set"}`,
+          )}
         >
           <SegmentedControl
-            label={t("bangla.provider.title")}
-            value={sttProvider}
-            options={STT_PROVIDERS.map((value) => ({
+            label={t("settings.models.bangla.engine.title")}
+            value={place}
+            options={(["on_device", "online"] as const).map((value) => ({
               value,
-              label: t(`bangla.provider.${value}`),
+              label: t(`settings.models.bangla.engine.${value}`),
             }))}
-            onChange={(provider) =>
-              void save(commands.changeBanglaSttProviderSetting(provider))
-            }
+            onChange={(next) => void choose(next as Place)}
           />
         </SettingContainer>
-        <SettingContainer
-          title={t("bangla.apiKey.title", { service: sttService })}
-          description={t("bangla.apiKey.description", {
-            service: sttService,
-            context: sharesKey ? "shared" : undefined,
-          })}
-        >
-          {/* Keyed by service, so a half-typed key never moves to another. */}
-          <DraftInput
-            key={sttProvider}
-            type="password"
-            value={sttKey}
-            onSave={(key) =>
-              save(commands.changeBanglaSttApiKeySetting(sttProvider, key))
-            }
-            placeholder={t("bangla.apiKey.placeholder")}
-          />
-        </SettingContainer>
-        {!sttUsesOpenAi && (
-          <SettingContainer
-            title={t("bangla.mode.title")}
-            description={t("bangla.mode.description")}
-          >
-            <SegmentedControl
-              label={t("bangla.mode.title")}
-              value={getSetting("bangla_stt_mode") ?? "batch"}
-              options={[
-                { value: "batch", label: t("bangla.mode.batch") },
-                { value: "streaming", label: t("bangla.mode.streaming") },
-              ]}
-              onChange={(mode) =>
-                void updateSetting(
-                  "bangla_stt_mode",
-                  mode as "batch" | "streaming",
-                )
-              }
-              disabled={isUpdating("bangla_stt_mode")}
-            />
-          </SettingContainer>
-        )}
-      </SettingsGroup>
+      </div>
 
-      {romanize && (
-        <SettingsGroup nested title={t("settings.models.bangla.letters")}>
-          <SettingContainer
-            title={t("bangla.romanization.provider.title")}
-            description={t("bangla.romanization.provider.description")}
-          >
-            <SegmentedControl
-              label={t("bangla.romanization.provider.title")}
-              value={llmProvider}
-              options={ROMANIZATION_PROVIDERS.map((value) => ({
-                value,
-                label: t(`bangla.romanization.provider.${value}`),
-              }))}
-              onChange={(provider) =>
-                void save(
-                  commands.changeBanglaRomanizationProviderSetting(provider),
-                )
-              }
-            />
-          </SettingContainer>
-          {!sharesKey && (
-            <SettingContainer
-              title={t("bangla.romanization.apiKey.title", { service })}
-              description={t("bangla.romanization.apiKey.description")}
-            >
-              {/* Keyed by service, so a half-typed key never moves to another. */}
-              <DraftInput
-                key={llmProvider}
-                type="password"
-                value={llmKey}
-                onSave={(key) =>
-                  save(
-                    commands.changeBanglaRomanizationApiKeySetting(
-                      llmProvider,
-                      key,
-                    ),
-                  )
-                }
-                placeholder={t("bangla.romanization.apiKey.placeholder")}
-              />
-            </SettingContainer>
-          )}
-        </SettingsGroup>
+      {place === "on_device" && <BanglaModels onShowCredits={onShowCredits} />}
+      {place === "online" && <HearingService />}
+      {/* Only what the current choice uses, not one still being looked at. */}
+      {place === engine && bangla.usesLetterService && <LetterService />}
+      {place === engine && (!onDevice || bangla.usesLetterService) && (
+        <ConnectionDetails />
       )}
-
-      <SettingsGroup nested title={t("settings.models.bangla.connection")}>
-        <ToggleSwitch
-          checked={showConnection}
-          onChange={setShowConnection}
-          label={t("bangla.connectionDetails.title")}
-          description={t("bangla.connectionDetails.description")}
-        />
-        {showConnection && (
-          <>
-            {!sttUsesOpenAi && (
-              <SettingContainer title={t("bangla.endpoint.title")}>
-                <DraftInput
-                  value={settings?.bangla_stt_endpoint ?? ""}
-                  onSave={(endpoint) =>
-                    save(commands.changeBanglaSttEndpointSetting(endpoint))
-                  }
-                  className="w-80"
-                />
-              </SettingContainer>
-            )}
-            <SettingContainer
-              title={t("bangla.model.title", { service: sttService })}
-            >
-              <DraftInput
-                key={sttProvider}
-                value={sttModel}
-                onSave={(model) =>
-                  save(commands.changeBanglaSttModelSetting(sttProvider, model))
-                }
-              />
-            </SettingContainer>
-            {romanize && (
-              <>
-                <SettingContainer
-                  title={t("bangla.romanization.model.title", { service })}
-                >
-                  <DraftInput
-                    key={llmProvider}
-                    value={llmModel}
-                    onSave={(model) =>
-                      save(
-                        commands.changeBanglaRomanizationModelSetting(
-                          llmProvider,
-                          model,
-                        ),
-                      )
-                    }
-                  />
-                </SettingContainer>
-                <SettingContainer
-                  title={t("bangla.romanization.timeout.title")}
-                  description={t("bangla.romanization.timeout.description")}
-                >
-                  <DraftInput
-                    type="number"
-                    min={5}
-                    max={120}
-                    value={String(
-                      settings?.bangla_romanization_timeout_seconds ?? 45,
-                    )}
-                    onSave={(text) => {
-                      const seconds = Number(text);
-                      if (text.trim() && Number.isInteger(seconds)) {
-                        return save(
-                          commands.changeBanglaRomanizationTimeoutSetting(
-                            seconds,
-                          ),
-                        );
-                      }
-                    }}
-                    className="w-24"
-                  />
-                </SettingContainer>
-              </>
-            )}
-          </>
-        )}
-      </SettingsGroup>
 
       {settings?.debug_mode && (
         <SettingsRowsContext.Provider value={false}>
