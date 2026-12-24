@@ -64,6 +64,12 @@ Quit any running Kotha with Cmd+Q, then drag `Kotha.app` into Applications and c
 
 - The installed app does not update itself. Build and replace it for each new version.
 - The installed app and `bun run tauri dev` share the same data, and only one can run at a time.
+- To test with separate settings, keys, history and models, next to the installed app, give the test version its own identifier:
+
+  ```bash
+  bun run tauri dev --config '{"identifier":"rmn.kotha.test"}'
+  ```
+
 - The build is ad-hoc signed, so macOS may ask for microphone and accessibility access again after each replacement. If a permission is on but does not work, remove Kotha from that list and add it again.
 - Use `--bundles app,dmg` to also create a DMG.
 

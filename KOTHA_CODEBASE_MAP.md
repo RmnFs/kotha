@@ -1,6 +1,6 @@
 # Kotha Codebase Map — Bangla Transcription and Romanization
 
-> Read this file first for changes to Kotha's Bangla shortcut. It records the implemented batch, streaming, and Romanization architecture, not a pre-implementation design.
+> Read this file first for changes to Kotha's Bangla shortcut. It records the implemented on-device, batch, streaming, and Romanization architecture, not a pre-implementation design.
 
 ## 1. Snapshot and status
 
@@ -10,7 +10,8 @@
 | Bangla shortcut        | `transcribe_bangla_romanized`                                        |
 | Checkpoint 1           | Complete: distinct persisted Bangla shortcut and mode routing        |
 | Checkpoint 2           | Complete: local capture followed by Deepgram Nova-3 batch Bangla STT |
-| Checkpoint 3           | Complete: optional LLM Romanization through Groq, Gemini, or OpenAI  |
+| Checkpoint 3           | Complete: optional LLM Romanization through OpenAI or Gemini         |
+| Bangla on this device  | Complete on `bangla-local`: Flex small, Flex full and SraVaani (§5a) |
 | Streaming mode         | Complete: optional Deepgram WebSocket transport with batch fallback  |
 | OpenAI transcription   | Complete: optional GPT-Transcribe, sent after stop (§5)              |
 | Diagnostic checkpoint  | Complete: session-only Debug Mode summary and detailed timing view   |
@@ -36,7 +37,11 @@ Kotha/
 │   ├── components/settings/models/
 │   │   ├── ModelsSettings.tsx                   # Models page: English and বাংলা sections
 │   │   ├── EnglishSection.tsx                   # local models: use, download, delete, search
-│   │   └── BanglaSection.tsx                    # Deepgram + Romanization settings UI
+│   │   ├── BanglaSection.tsx                    # On this device or Online, and the status line
+│   │   ├── BanglaModels.tsx                     # on-device models: download, use, delete, credits link
+│   │   └── BanglaServices.tsx                   # keys, services and connection details
+│   ├── components/onboarding/BanglaOnboarding.tsx   # "Do you want to type in Bangla?" in setup
+│   ├── hooks/useBangla.ts                       # how Bangla works now and what it still needs
 │   ├── components/settings/general/RouteCards.tsx   # বাংলা and English cards on General
 │   ├── components/settings/general/BanglaScript.tsx # English letters or Bangla script
 │   ├── components/settings/bangla/BanglaDiagnosticCard.tsx # latest Debug Mode summary/details
@@ -49,6 +54,12 @@ Kotha/
 └── src-tauri/src/
     ├── actions.rs                               # mode-selected recording, cloud stages, paste
     ├── bangla_diagnostics.rs                    # typed, session-only, content-free snapshot
+    ├── bangla_route.rs                          # on this device or online; decides every Bangla step
+    ├── bangla_local/
+    │   ├── models.rs                            # the three pinned model files
+    │   ├── engine.rs                            # loads, runs and unloads the Bangla model
+    │   ├── split.rs                             # quiet-point splitting and the silence check
+    │   └── mod.rs                               # download, resume, switch, delete
     ├── bangla_notice.rs                         # outcome → overlay notice / tray warning table
     ├── bangla_transcription/
     │   ├── mod.rs                               # provider-neutral result/error/batch boundary
@@ -73,9 +84,11 @@ Kotha/
     └── clipboard.rs, input.rs, paste_tx/        # shared paste contract
 ```
 
-Local model discovery, download, inference, history, optional English post-processing, tray, audio feedback, VAD, and paste infrastructure remain in place for the existing local shortcuts. The Bangla mode is additive and deliberately bypasses local inference.
+Local model discovery, download, inference, history, optional English post-processing, tray, audio feedback, VAD, and paste infrastructure remain in place for the existing local shortcuts. The Bangla mode is additive and never uses the English `TranscriptionManager`.
 
 ## 3. Implemented control and data flow
+
+The diagram shows the online route. On this device, no Deepgram, OpenAI or LLM step runs, except the LLM for SraVaani with English letters.
 
 ```mermaid
 sequenceDiagram
@@ -138,7 +151,8 @@ Important behavior:
 - Streaming sends 16 kHz mono frames that pass the configured recorder/VAD policy while recording. The complete captured recording remains in memory until the route finishes so one recoverable WebSocket failure can fall back to batch.
 - The recorder still supplies mono 16 kHz `Vec<f32>` samples and shared VAD, sounds, tray state, overlay, push-to-talk/toggle, and Escape cancellation behavior.
 - WebSocket/PCM work runs off the capture worker behind a bounded queue. Batch STT and Romanization run in the async action task. Cancellation aborts the live connection, drops later stages, and generation checks prevent a late paste.
-- Bangla never loads a local model or starts local streaming inference. Finished recordings are saved to history (§7).
+- `bangla_route.rs::BanglaRoute` is chosen when the recording starts and stays fixed, so a settings change while talking cannot send that recording somewhere else.
+- Bangla never uses the English model or local streaming inference. Finished recordings are saved to history (§7).
 - Streaming collects provider final segments internally and emits no live partial text. Romanization is invoked once, only after one complete transcript has been validated.
 - A session-scoped wall-clock deadline asks `TranscriptionCoordinator` to stop Bangla capture after 120 seconds and runs the same finalization pipeline as a hotkey release. In push-to-talk mode, the coordinator suppresses repeat events for the limited binding until the physical key is released; a release already inside the grace window is recognized so it cannot leave the binding suppressed. Toggle mode and double-tap recordings need no release suppression. The atomic session claim also makes a racing/stale stop harmless. This limit does not affect local transcription shortcuts.
 
@@ -146,11 +160,11 @@ Important behavior:
 
 `src-tauri/src/transcription_mode.rs` is the source of truth for route identities:
 
-| Binding ID                     | `TranscriptionMode`       | Local inference | Optional English post-processing |
-| ------------------------------ | ------------------------- | --------------- | -------------------------------- |
-| `transcribe`                   | `Local`                   | yes             | no                               |
-| `transcribe_with_post_process` | `LocalWithPostProcessing` | yes             | yes                              |
-| `transcribe_bangla_romanized`  | `BanglaRomanization`      | no              | no                               |
+| Binding ID                     | `TranscriptionMode`       | Local inference       | Optional English post-processing |
+| ------------------------------ | ------------------------- | --------------------- | -------------------------------- |
+| `transcribe`                   | `Local`                   | yes                   | no                               |
+| `transcribe_with_post_process` | `LocalWithPostProcessing` | yes                   | yes                              |
+| `transcribe_bangla_romanized`  | `BanglaRomanization`      | own engine, if chosen | no                               |
 
 `settings.rs::get_default_settings` persists the Bangla binding. Defaults are Option+Shift+B on macOS and Ctrl+Shift+B on Windows/Linux. Existing stores receive a missing binding through normal settings default merging.
 
@@ -239,9 +253,70 @@ Credentials, invalid configuration, rate limits, and explicit cancellation are t
 
 To add a different STT provider, add an adapter module implementing `BanglaTranscriptionProvider`, dispatch it in `transcribe_bangla`, extend allowed provider settings/defaults/UI metadata, and write a secrets-free mock-server contract test. Do not put provider HTTP code in `actions.rs`.
 
+## 5a. Bangla on this device
+
+### Where Bangla runs
+
+`AppSettings::bangla_engine` is the only setting that decides whether audio leaves the device: `not_set`, `on_device` or `online`. `bangla_route.rs` turns it into a `BanglaRoute` and answers every other question: which script the transcript is in, whether a service still writes English letters, and whether the route is ready. Recording, History's **Transcribe again** and diagnostics all use it.
+
+| Route                 | বাংলা script       | English letters                  |
+| --------------------- | ------------------ | -------------------------------- |
+| Flex small, Flex full | offline            | offline, by the model itself     |
+| SraVaani              | offline            | transcript goes to OpenAI/Gemini |
+| Online                | OpenAI or Deepgram | then OpenAI or Gemini            |
+
+**A route never falls back to another one.** A missing or failed local model is an error, because going online would send audio the user meant to keep.
+
+New installs start with `not_set`, and OpenAI for both online steps. A store without `bangla_engine` belongs to an existing user and becomes `online`, or `not_set` if setup was never finished (`apply_settings_migrations`). Older versions ignore the new fields and drop them when they save, so after using one, Bangla is online again.
+
+### The models
+
+`bangla_local/models.rs` holds the exact repository, revision, file name, size and sha256 of each model. They are **not** in `catalog/catalog.json`: that file is generated from Handy's account, and a catalog test requires a backup server, which these files do not have.
+
+- `ModelManager` registers them under `bangla-flex-small`, `bangla-flex-full` and `bangla-sravaani` to share its download, delete and lookup code. `get_available_models` leaves them out, so they never appear in the English list, setup, the menu bar, or automatic selection. `switch_active_model` refuses them.
+- Files are in `models/bangla/`. Kotha, including older versions, scans `models/` for English models but not its folders.
+
+### Downloads
+
+`bangla_local::start_download` returns at once. `bangla_pending_model` remembers which model the user waits for:
+
+- **Ready:** Bangla switches to it (`switch_when_ready`). Until then the current choice keeps working. Choosing Online or Cancel clears it, and the download then changes nothing.
+- **Lost connection:** `download_with_reconnect` continues from the partial file and gives up after about two minutes without any data. The row says "waiting for internet".
+- **Kotha was closed, or gave up:** `resume_pending_download` continues at the next start.
+- **Damaged file or full disk:** the user is told, and it does not start again by itself.
+
+Only Bangla downloads reconnect; English ones behave as before. A settings window follows along through the shared `model-download-*` events and `settings-changed`.
+
+### The engine
+
+`BanglaLocalEngine` has its own model slot, so switching between English and Bangla reloads nothing. With both loaded, each uses its own memory.
+
+- Loading starts when the recording starts (`preload`), and `transcribe` waits for it.
+- It follows the "Free up memory" setting: idle time, or **Immediately** after each recording, including cancelled ones (`BanglaModelGuard`). "Unload Model" in the menu bar unloads both languages.
+- `slot` is locked while the model loads or runs. Never lock it on the main thread; `is_loaded` is an atomic copy for the menu.
+- Dropping the `bangla_local::transcribe` future cancels the run (Escape). The engine stops within a second.
+- `shut_down` runs on exit, because Metal aborts the process if a model is still alive.
+
+**Settings each model needs** (`run_options`):
+
+| Model    | Language    | `pnc`                                         | Piece length    |
+| -------- | ----------- | --------------------------------------------- | --------------- |
+| Flex     | always `bn` | default = বাংলা script, off = English letters | 30 s at most    |
+| SraVaani | none        | default                                       | whole recording |
+
+Timestamps are off. Without `bn`, Flex translates into English. Flex drops words from long audio without an error, so `split.rs` cuts at the quietest point between 15 and 30 seconds and leaves at least 5 seconds for the last piece. Flex also invents words for silence, so a recording that never gets louder than `SILENCE_RMS` is reported as "No speech recognized" without running the model.
+
+### Checking a model by hand
+
+```bash
+kotha --transcribe-file recording.wav --model bangla-flex-small --english-letters --json
+```
+
+This uses the app's own engine. On 2026-12-24, 74 runs over 20 recordings and five runs of a 118 s recording gave exactly the text of `transcribe-cli` 0.1.3.
+
 ## 6. Optional LLM Romanization
 
-`src-tauri/src/bangla_romanization.rs` is a separate semantic service. It is invoked only when `bangla_romanization_enabled` is true and must not be merged into `llm_client.rs`, because the latter serves optional English post-processing with intentionally fail-open behavior.
+`src-tauri/src/bangla_romanization.rs` is a separate semantic service. It is invoked only when `BanglaRoute::romanizes_online` is true, so never for Flex, and must not be merged into `llm_client.rs`, because the latter serves optional English post-processing with intentionally fail-open behavior.
 
 ### Boundary and validation
 
@@ -253,21 +328,22 @@ To add a different STT provider, add an adapter module implementing `BanglaTrans
 | `RomanizationAttempt`        | Keeps diagnostics available for both successful and failed provider attempts.                                    |
 | `RomanizationError`          | Content-free error category returned to the action/UI.                                                           |
 | `BanglaRomanizationProvider` | Provider-neutral adapter trait for a required semantic stage.                                                    |
-| `romanize_bangla`            | Dispatches the selected Groq, Gemini, or OpenAI adapter.                                                         |
+| `romanize_bangla`            | Dispatches the selected OpenAI or Gemini adapter.                                                                |
 
-Romanization error codes are `missing_configuration`, `unsupported_provider`, `invalid_configuration`, `empty_input`, `offline`, `timeout`, `authentication`, `permission_denied`, `rate_limited`, `invalid_request`, `model_unavailable`, `provider_unavailable`, `provider`, `malformed_response`, and `empty_result` (plus `cancelled`). The action emits only the code through `bangla-romanization-error`.
+Romanization error codes are `missing_configuration`, `service_retired`, `unsupported_provider`, `invalid_configuration`, `empty_input`, `offline`, `timeout`, `authentication`, `permission_denied`, `rate_limited`, `invalid_request`, `model_unavailable`, `provider_unavailable`, `provider`, `malformed_response`, and `empty_result` (plus `cancelled`). The action emits only the code through `bangla-romanization-error`.
 
 ### Providers and request shapes
 
 | Provider ID | Adapter/API shape                             | Authentication          | Default model           |
 | ----------- | --------------------------------------------- | ----------------------- | ----------------------- |
-| `groq`      | OpenAI-compatible `POST /chat/completions`    | `Authorization: Bearer` | `openai/gpt-oss-120b`   |
 | `gemini`    | `POST /v1beta/models/{model}:generateContent` | `x-goog-api-key`        | `gemini-3.1-flash-lite` |
 | `openai`    | `POST /chat/completions`                      | `Authorization: Bearer` | `gpt-5.6-luna`          |
 
-Groq and OpenAI request `stream: false`. OpenAI's `gpt-6-luna` and `gpt-5.6-luna` also get `reasoning_effort: none`. Groq uses strict JSON Schema output for the GPT-OSS 20B/120B model IDs and JSON-object output for other user-entered Groq models; OpenAI uses JSON-object output. Gemini sends the same prompt in `systemInstruction`, uses JSON MIME type plus an object schema, and reads the first candidate part. All adapters require a JSON object containing a string `romanized_text`; malformed/missing/blank output is an error.
+OpenAI requests `stream: false` and JSON-object output. Its `gpt-6-luna` and `gpt-5.6-luna` also get `reasoning_effort: none`. Gemini sends the same prompt in `systemInstruction`, uses JSON MIME type plus an object schema, and reads the first candidate part. Both adapters require a JSON object containing a string `romanized_text`; malformed/missing/blank output is an error.
 
-The adapters measure request-to-response-headers and response-download/parse durations without retaining response content. Groq/OpenAI-compatible usage fields may add queue, prompt, completion, total server times, and prompt/output token counts. Gemini usage metadata may add prompt, candidate/output, and thinking-token counts. A provider request ID is accepted only from the known `x-request-id`, `x-groq-request-id`, or `x-goog-request-id` response headers.
+**Groq is retired for Bangla only.** English post-processing (`llm_client.rs`) still offers it. A saved `groq` choice and key are left in the store, because an older installed Kotha still uses them. This version answers `service_retired`: the menu bar shows the setup warning at launch, the pill says "Groq is gone · choose a service", বাংলা script is pasted, and Models asks for a new choice.
+
+The adapters measure request-to-response-headers and response-download/parse durations without retaining response content. OpenAI usage fields may add prompt/output token counts and, if present, server times. Gemini usage metadata may add prompt, candidate/output, and thinking-token counts. A provider request ID is accepted only from the known `x-request-id` or `x-goog-request-id` response headers.
 
 ### Prepared OpenAI connection
 
@@ -285,7 +361,7 @@ The adapters measure request-to-response-headers and response-download/parse dur
 
 The one shared Romanization prompt is `ROMANIZATION_PROMPT_V2` near the top of `src-tauri/src/bangla_romanization.rs`.
 
-- Groq/OpenAI pass it as the system message.
+- OpenAI passes it as the system message.
 - Gemini passes it as `systemInstruction`.
 - The source Bangla transcript is passed separately as a user/content message.
 - `romanize_bangla` validates this shared prompt before every provider request. It must remain non-empty and include the Romanization, JSON, and `romanized_text` requirements; otherwise no request is sent.
@@ -313,6 +389,7 @@ The timeout is user-configurable from 5 to 120 seconds, defaulting to 45. Models
 
 `actions.rs::start_bangla_recording` first checks the setup from settings alone, with no network request, so a wrong key is still found only after recording:
 
+- `bangla_route::ready_route` fails (Bangla not set up, or the on-device model missing or still downloading): nothing is recorded, and the pill says what to do or shows the download progress.
 - `check_bangla_stt_setup` fails (missing key or model, invalid endpoint, unknown provider): nothing is recorded. The normal STT error event and notice are shown, and the diagnostic outcome is `setup_incomplete`.
 - `check_romanization_setup` fails while Romanization is on: recording continues, the tray warning is raised, and `show_notice_then_recording_overlay` says "Will paste Bangla · …" for three seconds before the normal recording pill.
 
@@ -320,7 +397,7 @@ The timeout is user-configurable from 5 to 120 seconds, defaulting to 45. Models
 
 1. Stop the shared recorder and return to idle without a network request if it produces no samples or was cancelled.
 2. Construct `RecordedAudio`; empty/oversized audio emits a transcription error and stops.
-3. In streaming mode, finalize the active WebSocket after recorder drain. In batch mode, call `transcribe_bangla` directly; after a recoverable live failure, call it once as fallback.
+3. In streaming mode, finalize the active WebSocket after recorder drain. Otherwise call `bangla_route::transcribe`, which runs the on-device engine or sends the batch request; after a recoverable live failure, call it once as fallback.
 4. Accept exactly one validated `BanglaTranscript`; on terminal STT failure, emit `bangla-transcription-error` and do not call an LLM or paste.
 5. On a verified STT result with Romanization disabled, invoke `schedule_bangla_paste` with raw Bangla text and skip the LLM stage entirely.
 6. With Romanization enabled, call `show_romanizing_overlay`, construct `RomanizationInput`, then call `romanize_bangla` with the recording's prepared connection, if any, through the same cancellation guard.
@@ -352,7 +429,7 @@ Local and Bangla results share the same rules:
 - **Text:** whatever is pasted, either the Romanized text or the plain Bangla fallback. A failed transcription is saved with empty text so it can be retried. "No speech" is not saved.
 - **Audio:** a WAV named `kotha-bangla-<timestamp>.wav` in the same `recordings` folder. `HistoryEntry.is_bangla` is derived from that prefix instead of a database column, so older versions can still open the database. Keep the prefix stable.
 - **Retention:** Bangla and local entries share the same limit, age rules, and stars.
-- **Transcribe again:** `retry_history_entry_transcription` sends Bangla entries to `actions.rs::retranscribe_bangla` (Deepgram batch, then Romanization), never to the local model. If Romanization fails, existing text is kept; an empty entry gets the plain Bangla.
+- **Transcribe again:** `retry_history_entry_transcription` sends Bangla entries to `actions.rs::retranscribe_bangla` on the route chosen now, never to the English model. If Romanization fails, existing text is kept; an empty entry gets the plain Bangla.
 - "Copy Last Transcript" in the tray reads the newest history entry, so it covers Bangla too.
 
 If a paste returns an error, the text is also written to the clipboard and the pill says "Paste failed · text copied".
@@ -383,9 +460,13 @@ Settings pages are wrapped in `ui/SettingsPage.tsx`, which switches the shared s
 
 The Bangla settings are the বাংলা section of the Models page, `src/components/settings/models/BanglaSection.tsx`:
 
-1. **Hearing Bangla:** Deepgram or OpenAI, its API key, and for Deepgram when audio is sent (batch or streaming).
-2. **English letters:** the Groq/Gemini/OpenAI selector and provider-scoped API key. The key field is hidden when OpenAI does both steps, because the one above is the same key. Hidden when Romanization is off.
-3. **Show connection details:** the Deepgram endpoint (Deepgram only), the hearing model, the provider-scoped Romanization model name, and the timeout.
+1. **Run Bangla:** On this device or Online. Looking at On this device does not switch until a model is ready; `useBangla.ts` separates what is chosen from what is being looked at.
+2. **Model** (on this device): the three models, and **Model credits**, which opens About at its credits. The Flex licence requires its exact "Built with…" line to be at least as prominent as any other credit, so every credit uses the same row.
+3. **Hearing Bangla** (online): the key of the hearing service.
+4. **English letters** (online, or SraVaani): OpenAI or Gemini, and its key. The key field is hidden when OpenAI does both steps.
+5. **Show connection details:** OpenAI or Deepgram for hearing, when audio is sent and the address (Deepgram), model names, and the time limit.
+
+Setup asks "Do you want to type in Bangla?" after the English model is ready (`BanglaOnboarding.tsx`), so the two downloads do not compete.
 
 Romanization itself is turned on or off by **Write Bangla in** on the General page (`BanglaScript.tsx`). The saved keys and models are kept when it is off.
 
@@ -396,6 +477,12 @@ When global Debug Mode is enabled, `BanglaDiagnosticCard.tsx` adds a **Last Bang
 The Rust setters are in `src-tauri/src/shortcut/mod.rs` and are registered in `src-tauri/src/lib.rs`:
 
 ```text
+get_bangla_models
+download_bangla_model
+cancel_bangla_download
+delete_bangla_model
+use_bangla_model
+use_bangla_online
 change_bangla_stt_provider_setting
 change_bangla_stt_endpoint_setting
 change_bangla_stt_api_key_setting
@@ -416,13 +503,13 @@ Changing any Rust command signature, settings field, or exposed type requires re
 
 | Area                  | Current contract                                                                                                                                                                                                                                                                                        |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cloud scope           | Only the Bangla binding makes cloud requests. Local shortcuts remain local. Disabling Romanization still uploads audio to Deepgram, but does not send transcript text to an LLM.                                                                                                                        |
+| Cloud scope           | Only the Bangla binding makes cloud requests, and only when Bangla runs online or SraVaani needs English letters. Turning Romanization off online still uploads audio, but sends no transcript to an LLM.                                                                                               |
 | Local transcript logs | The log records only the length of a local transcript, in development and release builds.                                                                                                                                                                                                               |
 | Sensitive data        | No API key, audio, Bangla text, Romanized text, raw provider response, or configured endpoint is emitted in Bangla logs/events.                                                                                                                                                                         |
 | Debug telemetry       | Debug Mode retains only the latest typed snapshot in process memory. It permits provider/model/transport metadata, the content-free recording stop reason, stable outcomes/error/fallback codes, known request IDs, stage timings, and token counts. Disabling Debug Mode or pressing Clear removes it. |
 | Audio persistence     | Finished Bangla recordings are kept locally as a WAV and a history entry, under the user's history limit. Cancelled ones are not.                                                                                                                                                                       |
 | Cancellation          | Escape/cancel invalidates the recorder generation, drops in-flight stage futures, and blocks a late paste.                                                                                                                                                                                              |
-| Local inference       | Bangla does not load a local model, use a local batch/stream engine, or run local text normalization.                                                                                                                                                                                                   |
+| Local inference       | On-device Bangla uses its own engine (§5a), never the English one, and runs no local text normalization, custom words or filler removal.                                                                                                                                                                |
 | Streaming             | The capture worker only performs a bounded non-blocking enqueue. WebSocket, PCM encoding, parsing, and finalization stay in an async worker.                                                                                                                                                            |
 | Focus                 | The overlay is non-activating, but Kotha does not capture or restore the target application's focus. Cloud latency can still allow focus drift before paste.                                                                                                                                            |
 | Credential storage    | `SecretMap` is persisted settings data with redacted debug formatting; it is not an OS keychain implementation.                                                                                                                                                                                         |
@@ -467,16 +554,19 @@ Start with `AudioRecordingManager::{try_start_recording, stop_recording, stop_re
 Relevant Rust tests live beside the code:
 
 - `bangla_transcription/mod.rs`: PCM WAV construction, empty transcript, two-minute cap, and the setup check for both providers and transports.
+- `bangla_route.rs`: which route each setting gives, that keys alone never turn anything online, and which routes need a service for English letters.
+- `bangla_local/`: pinned files, split points and the silence check, the settings each model needs, switching when a download is ready, and failure reasons.
+- `managers/model/download/tests.rs`: also reconnecting, giving up, and cancelling while waiting.
 - `managers/history.rs`: recognizing Bangla entries by file name.
 - `bangla_transcription/openai.rs`: mock servers checking the form, one request per failure, refused redirects, timeout, cancellation, and that the Deepgram key is never used.
 - `bangla_transcription/deepgram.rs`: query parameters, nested response validation, status mapping, and a mock server checking token authentication plus binary upload.
 - `bangla_transcription/deepgram_streaming.rs`: WebSocket URL/PCM encoding, final-segment ordering/de-duplication, recoverable empty results, mock-server auth/audio/finalization, and cancellation.
 - `bangla_transcription/streaming.rs`: batch-mode absence and terminal missing-credential behavior.
-- `bangla_romanization.rs`: provider-scoped settings, shared-prompt validation/injection, Groq structured-output selection, error mapping, JSON result validation, acceptance of residual Bangla characters, safe usage-metadata parsing, and rejection of invalid provider timing values.
+- `bangla_romanization.rs`: provider-scoped settings, shared-prompt validation/injection, that Groq asks for a new choice without a request, error mapping, JSON result validation, acceptance of residual Bangla characters, safe usage-metadata parsing, and rejection of invalid provider timing values.
 - `bangla_romanization/prepared.rs`: prompt first and only the text after, lost, slow, and silent connections, content-free server errors, closing on drop, changed settings, and which models are prepared.
 - `bangla_diagnostics.rs`: an exact serialized-field allowlist and the nullable clear-event contract.
 - `bangla_notice.rs`: notice mapping for every STT and Romanization error, setup-problem classification, silent cancellation, and that every notice key exists in the English translation resource.
-- `settings.rs`: Bangla binding/default migration, which provider streams, where each transcription key is kept, persisted Romanization opt-out, and provider maps without overwriting configured values.
+- `settings.rs`: Bangla binding/default migration, existing users staying online, a saved Groq choice left alone, which provider streams, where each transcription key is kept, persisted Romanization opt-out, and provider maps without overwriting configured values.
 - `transcription_mode.rs` and `transcription_coordinator.rs`: Bangla mode identity, PTT/release behavior, and which recordings an Fn tap may start or stop.
 - `shortcut/double_tap.rs`: single, double, and triple tap timing, Fn combinations, typing between taps, and missed-event recovery.
 - `tray.rs`: every tray icon exists, and only the recording icon keeps its colors.
@@ -491,7 +581,7 @@ cd Kotha/src-tauri && cargo fmt -- --check && cargo test --lib
 cd Kotha && bun run build && bun run lint
 ```
 
-Regenerate bindings after Rust IPC changes, then type-check the frontend. The current typed diagnostic IPC consists of `BanglaDiagnostic`, `BanglaDiagnosticOutcomeCategory`, `BanglaDiagnosticEvent`, `getLatestBanglaDiagnostic`, and `clearLatestBanglaDiagnostic` in generated `src/bindings.ts`. Never use real Deepgram/Groq/Gemini/OpenAI credentials in automated tests; use a local mock server for transport contracts.
+Regenerate bindings after Rust IPC changes, then type-check the frontend. The current typed diagnostic IPC consists of `BanglaDiagnostic`, `BanglaDiagnosticOutcomeCategory`, `BanglaDiagnosticEvent`, `getLatestBanglaDiagnostic`, and `clearLatestBanglaDiagnostic` in generated `src/bindings.ts`. Never use real Deepgram/Gemini/OpenAI credentials in automated tests; use a local mock server for transport contracts.
 
 ## 12. Remaining product decisions
 

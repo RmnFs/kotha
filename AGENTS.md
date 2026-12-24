@@ -23,6 +23,7 @@ Kotha is a Tauri 2 desktop application:
 - `src-tauri/src/`: Rust application, audio, transcription, Bangla, shortcuts, paste, tray, and storage logic.
 - `src-tauri/src/catalog/catalog.json`: model catalog compiled into the app.
 - `src/bindings.ts`: generated Tauri-Specta commands, events, and types.
+- `src-tauri/src/bangla_local/models.rs`: the on-device Bangla models, kept out of the generated catalog.
 - `KOTHA_CODEBASE_MAP.md`: detailed contracts for Bangla transcription, Romanization, Fn taps, the Escape shortcut, pasting, and fixes taken from Handy.
 
 The main pipeline is audio → voice activity detection → transcription → optional post-processing or Romanization → clipboard/paste. Preserve cancellation, raw-Bangla fallback, focus behavior, privacy boundaries, and single-instance CLI routing.
@@ -32,7 +33,7 @@ The main pipeline is audio → voice activity detection → transcription → op
 - Keep macOS, Windows, and Linux support.
 - The interface is English-only. User-facing React text still belongs in `src/i18n/locales/en/translation.json` and is accessed through i18next.
 - Interface language and speech-recognition language are separate concerns. Do not remove model-language or Bangla controls.
-- Standard transcription remains local. Bangla cloud transcription and optional Romanization must remain explicit in settings.
+- Standard transcription remains local. Bangla runs on this device or online, as the user chose in settings. Never send Bangla audio online because the on-device model is missing or failed.
 - Never log audio, transcript text, Romanized text, prompts, API keys, authorization headers, or raw provider responses in diagnostics.
 - Preserve raw Bangla paste fallback when Romanization fails.
 - Preserve the `rmn.kotha` application identifier unless a deliberate data migration is part of the change.
