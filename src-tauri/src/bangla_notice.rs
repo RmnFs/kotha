@@ -7,7 +7,7 @@
 //! warning. Notices carry only translation keys, never user content.
 
 use crate::bangla_romanization::RomanizationError;
-use crate::bangla_transcription::CloudTranscriptionError;
+use crate::bangla_transcription::BanglaSttError;
 use crate::overlay::OverlayNoticeKind;
 use crate::settings::OPENAI_BANGLA_STT_PROVIDER_ID;
 use std::time::Duration;
@@ -81,11 +81,8 @@ pub(crate) const PASTE_FAILED_COPIED_NOTICE: BanglaNotice = BanglaNotice {
 /// Speech recognition failed, so nothing was pasted. `None` for cancellation,
 /// which the user triggered and needs no notice. `provider_id` is the service
 /// that failed, so the message names the right one.
-pub(crate) fn stt_failure_notice(
-    error: CloudTranscriptionError,
-    provider_id: &str,
-) -> Option<BanglaNotice> {
-    use CloudTranscriptionError as E;
+pub(crate) fn stt_failure_notice(error: BanglaSttError, provider_id: &str) -> Option<BanglaNotice> {
+    use BanglaSttError as E;
     let named = |deepgram: &'static str, openai: &'static str| {
         if provider_id == OPENAI_BANGLA_STT_PROVIDER_ID {
             openai
@@ -170,20 +167,20 @@ pub(crate) fn recording_start_notice(error_type: &str) -> BanglaNotice {
 mod tests {
     use super::*;
 
-    const ALL_STT_ERRORS: [CloudTranscriptionError; 13] = [
-        CloudTranscriptionError::Cancelled,
-        CloudTranscriptionError::MissingConfiguration,
-        CloudTranscriptionError::UnsupportedProvider,
-        CloudTranscriptionError::InvalidConfiguration,
-        CloudTranscriptionError::EmptyAudio,
-        CloudTranscriptionError::AudioTooLong,
-        CloudTranscriptionError::Offline,
-        CloudTranscriptionError::Timeout,
-        CloudTranscriptionError::Authentication,
-        CloudTranscriptionError::RateLimited,
-        CloudTranscriptionError::Provider,
-        CloudTranscriptionError::MalformedResponse,
-        CloudTranscriptionError::EmptyTranscript,
+    const ALL_STT_ERRORS: [BanglaSttError; 13] = [
+        BanglaSttError::Cancelled,
+        BanglaSttError::MissingConfiguration,
+        BanglaSttError::UnsupportedProvider,
+        BanglaSttError::InvalidConfiguration,
+        BanglaSttError::EmptyAudio,
+        BanglaSttError::AudioTooLong,
+        BanglaSttError::Offline,
+        BanglaSttError::Timeout,
+        BanglaSttError::Authentication,
+        BanglaSttError::RateLimited,
+        BanglaSttError::Provider,
+        BanglaSttError::MalformedResponse,
+        BanglaSttError::EmptyTranscript,
     ];
 
     const ALL_ROMANIZATION_ERRORS: [RomanizationError; 16] = [
@@ -217,7 +214,7 @@ mod tests {
     #[test]
     fn cancellation_never_shows_a_notice() {
         assert_eq!(
-            stt_failure_notice(CloudTranscriptionError::Cancelled, "deepgram"),
+            stt_failure_notice(BanglaSttError::Cancelled, "deepgram"),
             None
         );
         assert_eq!(
@@ -229,21 +226,21 @@ mod tests {
     #[test]
     fn stt_setup_problems_are_flagged_and_temporary_failures_are_not() {
         for error in [
-            CloudTranscriptionError::MissingConfiguration,
-            CloudTranscriptionError::Authentication,
-            CloudTranscriptionError::InvalidConfiguration,
-            CloudTranscriptionError::UnsupportedProvider,
+            BanglaSttError::MissingConfiguration,
+            BanglaSttError::Authentication,
+            BanglaSttError::InvalidConfiguration,
+            BanglaSttError::UnsupportedProvider,
         ] {
             let notice = stt_failure_notice(error, "openai").unwrap();
             assert!(notice.setup_problem, "{error:?} should be a setup problem");
             assert_eq!(notice.duration, SETUP_NOTICE_DURATION);
         }
         for error in [
-            CloudTranscriptionError::Offline,
-            CloudTranscriptionError::Timeout,
-            CloudTranscriptionError::RateLimited,
-            CloudTranscriptionError::Provider,
-            CloudTranscriptionError::MalformedResponse,
+            BanglaSttError::Offline,
+            BanglaSttError::Timeout,
+            BanglaSttError::RateLimited,
+            BanglaSttError::Provider,
+            BanglaSttError::MalformedResponse,
         ] {
             let notice = stt_failure_notice(error, "openai").unwrap();
             assert!(!notice.setup_problem, "{error:?} is temporary");
@@ -253,7 +250,7 @@ mod tests {
 
     #[test]
     fn stt_notices_name_the_service_that_failed() {
-        let error = CloudTranscriptionError::Authentication;
+        let error = BanglaSttError::Authentication;
         let key = |provider| stt_failure_notice(error, provider).unwrap().message_key;
         assert_eq!(key("deepgram"), "stt_key_rejected");
         assert_eq!(key("openai"), "stt_openai_key_rejected");
@@ -261,10 +258,7 @@ mod tests {
 
     #[test]
     fn no_speech_is_a_brief_informational_notice() {
-        for error in [
-            CloudTranscriptionError::EmptyAudio,
-            CloudTranscriptionError::EmptyTranscript,
-        ] {
+        for error in [BanglaSttError::EmptyAudio, BanglaSttError::EmptyTranscript] {
             let notice = stt_failure_notice(error, "openai").unwrap();
             assert_eq!(notice.kind, OverlayNoticeKind::Info);
             assert_eq!(notice.message_key, "no_speech");

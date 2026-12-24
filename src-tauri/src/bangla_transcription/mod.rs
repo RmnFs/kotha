@@ -44,12 +44,12 @@ pub(crate) struct RecordedAudio {
 }
 
 impl RecordedAudio {
-    pub(crate) fn from_recorder(samples: Vec<f32>) -> Result<Self, CloudTranscriptionError> {
+    pub(crate) fn from_recorder(samples: Vec<f32>) -> Result<Self, BanglaSttError> {
         if samples.is_empty() {
-            return Err(CloudTranscriptionError::EmptyAudio);
+            return Err(BanglaSttError::EmptyAudio);
         }
         if samples.len() > MAX_BANGLA_AUDIO_SAMPLES {
-            return Err(CloudTranscriptionError::AudioTooLong);
+            return Err(BanglaSttError::AudioTooLong);
         }
 
         Ok(Self {
@@ -67,10 +67,10 @@ pub(crate) struct BanglaTranscript {
 }
 
 impl BanglaTranscript {
-    pub(crate) fn new(text: String) -> Result<Self, CloudTranscriptionError> {
+    pub(crate) fn new(text: String) -> Result<Self, BanglaSttError> {
         let text = text.trim().to_string();
         if text.is_empty() {
-            return Err(CloudTranscriptionError::EmptyTranscript);
+            return Err(BanglaSttError::EmptyTranscript);
         }
         Ok(Self { text })
     }
@@ -95,7 +95,7 @@ impl CancellationContext {
 /// Errors deliberately distinguish user-actionable failure classes while
 /// keeping provider response bodies and endpoint URLs out of logs and UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CloudTranscriptionError {
+pub(crate) enum BanglaSttError {
     Cancelled,
     MissingConfiguration,
     UnsupportedProvider,
@@ -111,7 +111,7 @@ pub(crate) enum CloudTranscriptionError {
     EmptyTranscript,
 }
 
-impl CloudTranscriptionError {
+impl BanglaSttError {
     /// Stable UI event code. The webview localizes this instead of receiving a
     /// raw transport error, which could contain sensitive configuration.
     pub(crate) fn event_code(self) -> &'static str {
@@ -133,16 +133,16 @@ impl CloudTranscriptionError {
     }
 }
 
-impl fmt::Display for CloudTranscriptionError {
+impl fmt::Display for BanglaSttError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.event_code())
     }
 }
 
-impl std::error::Error for CloudTranscriptionError {}
+impl std::error::Error for BanglaSttError {}
 
 type TranscriptionFuture<'a> =
-    Pin<Box<dyn Future<Output = Result<BanglaTranscript, CloudTranscriptionError>> + Send + 'a>>;
+    Pin<Box<dyn Future<Output = Result<BanglaTranscript, BanglaSttError>> + Send + 'a>>;
 
 /// The only interface actions need to know. A provider adapter is responsible
 /// for its own WAV/PCM conversion, HTTP protocol, and response shape.
@@ -156,9 +156,9 @@ pub(crate) trait BanglaTranscriptionProvider: Send + Sync {
 }
 
 /// Encode a recording as an in-memory 16-bit PCM WAV, for every provider.
-fn encode_wav(audio: &RecordedAudio) -> Result<Vec<u8>, CloudTranscriptionError> {
+fn encode_wav(audio: &RecordedAudio) -> Result<Vec<u8>, BanglaSttError> {
     if audio.sample_rate != 16_000 || audio.channels != 1 {
-        return Err(CloudTranscriptionError::InvalidConfiguration);
+        return Err(BanglaSttError::InvalidConfiguration);
     }
 
     // A minimal canonical PCM WAV header avoids a temporary file and keeps the
@@ -168,14 +168,12 @@ fn encode_wav(audio: &RecordedAudio) -> Result<Vec<u8>, CloudTranscriptionError>
         .samples
         .len()
         .checked_mul(2)
-        .ok_or(CloudTranscriptionError::AudioTooLong)?;
+        .ok_or(BanglaSttError::AudioTooLong)?;
     let riff_len = 36usize
         .checked_add(data_len)
-        .ok_or(CloudTranscriptionError::AudioTooLong)?;
-    let data_len_u32 =
-        u32::try_from(data_len).map_err(|_| CloudTranscriptionError::AudioTooLong)?;
-    let riff_len_u32 =
-        u32::try_from(riff_len).map_err(|_| CloudTranscriptionError::AudioTooLong)?;
+        .ok_or(BanglaSttError::AudioTooLong)?;
+    let data_len_u32 = u32::try_from(data_len).map_err(|_| BanglaSttError::AudioTooLong)?;
+    let riff_len_u32 = u32::try_from(riff_len).map_err(|_| BanglaSttError::AudioTooLong)?;
     let byte_rate = audio.sample_rate * u32::from(audio.channels) * 2;
     let block_align = audio.channels * 2;
     let mut wav = Vec::with_capacity(44 + data_len);
@@ -198,21 +196,19 @@ fn encode_wav(audio: &RecordedAudio) -> Result<Vec<u8>, CloudTranscriptionError>
     Ok(wav)
 }
 
-fn map_request_error(error: reqwest::Error) -> CloudTranscriptionError {
+fn map_request_error(error: reqwest::Error) -> BanglaSttError {
     if error.is_timeout() {
-        CloudTranscriptionError::Timeout
+        BanglaSttError::Timeout
     } else if error.is_connect() {
-        CloudTranscriptionError::Offline
+        BanglaSttError::Offline
     } else {
-        CloudTranscriptionError::Provider
+        BanglaSttError::Provider
     }
 }
 
 /// Whether the selected provider and transport have everything a request
 /// needs. Reads settings only, so a wrong key is still found after recording.
-pub(crate) fn check_bangla_stt_setup(
-    settings: &AppSettings,
-) -> Result<(), CloudTranscriptionError> {
+pub(crate) fn check_bangla_stt_setup(settings: &AppSettings) -> Result<(), BanglaSttError> {
     match settings.bangla_stt_provider_id.as_str() {
         DEEPGRAM_BANGLA_STT_PROVIDER_ID => match settings.bangla_stt_mode {
             BanglaSttMode::Batch => deepgram::request_target(settings).map(|_| ()),
@@ -223,7 +219,7 @@ pub(crate) fn check_bangla_stt_setup(
             }
         },
         OPENAI_BANGLA_STT_PROVIDER_ID => openai::credentials(settings).map(|_| ()),
-        _ => Err(CloudTranscriptionError::UnsupportedProvider),
+        _ => Err(BanglaSttError::UnsupportedProvider),
     }
 }
 
@@ -233,9 +229,9 @@ pub(crate) async fn transcribe_bangla(
     audio: RecordedAudio,
     settings: &AppSettings,
     cancellation: CancellationContext,
-) -> Result<BanglaTranscript, CloudTranscriptionError> {
+) -> Result<BanglaTranscript, BanglaSttError> {
     if cancellation.is_cancelled() {
-        return Err(CloudTranscriptionError::Cancelled);
+        return Err(BanglaSttError::Cancelled);
     }
 
     match settings.bangla_stt_provider_id.as_str() {
@@ -249,7 +245,7 @@ pub(crate) async fn transcribe_bangla(
                 .transcribe(audio, settings, cancellation)
                 .await
         }
-        _ => Err(CloudTranscriptionError::UnsupportedProvider),
+        _ => Err(BanglaSttError::UnsupportedProvider),
     }
 }
 
@@ -266,7 +262,7 @@ mod tests {
             settings.bangla_stt_mode = mode;
             assert_eq!(
                 check_bangla_stt_setup(&settings),
-                Err(CloudTranscriptionError::MissingConfiguration)
+                Err(BanglaSttError::MissingConfiguration)
             );
 
             settings
@@ -277,13 +273,13 @@ mod tests {
             settings.bangla_stt_endpoint = "not a url".into();
             assert_eq!(
                 check_bangla_stt_setup(&settings),
-                Err(CloudTranscriptionError::InvalidConfiguration)
+                Err(BanglaSttError::InvalidConfiguration)
             );
 
             settings.bangla_stt_provider_id = "unknown".into();
             assert_eq!(
                 check_bangla_stt_setup(&settings),
-                Err(CloudTranscriptionError::UnsupportedProvider)
+                Err(BanglaSttError::UnsupportedProvider)
             );
         }
     }
@@ -312,7 +308,7 @@ mod tests {
             settings.bangla_stt_endpoint = "not a url".into();
             assert_eq!(
                 check_bangla_stt_setup(&settings),
-                Err(CloudTranscriptionError::MissingConfiguration)
+                Err(BanglaSttError::MissingConfiguration)
             );
             settings
                 .bangla_romanization_api_keys
@@ -326,7 +322,7 @@ mod tests {
         assert!(RecordedAudio::from_recorder(vec![0.0; MAX_BANGLA_AUDIO_SAMPLES]).is_ok());
         assert_eq!(
             RecordedAudio::from_recorder(vec![0.0; MAX_BANGLA_AUDIO_SAMPLES + 1]).unwrap_err(),
-            CloudTranscriptionError::AudioTooLong
+            BanglaSttError::AudioTooLong
         );
     }
 
@@ -334,7 +330,7 @@ mod tests {
     fn transcripts_must_contain_text() {
         assert_eq!(
             BanglaTranscript::new("  \n\t ".to_string()).unwrap_err(),
-            CloudTranscriptionError::EmptyTranscript
+            BanglaSttError::EmptyTranscript
         );
     }
 }

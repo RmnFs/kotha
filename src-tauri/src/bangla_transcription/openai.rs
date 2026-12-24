@@ -9,8 +9,8 @@
 //! here could send an OpenAI key to another service.
 
 use super::{
-    encode_wav, map_request_error, BanglaTranscript, BanglaTranscriptionProvider,
-    CancellationContext, CloudTranscriptionError, RecordedAudio, TranscriptionFuture,
+    encode_wav, map_request_error, BanglaSttError, BanglaTranscript, BanglaTranscriptionProvider,
+    CancellationContext, RecordedAudio, TranscriptionFuture,
 };
 use crate::settings::{AppSettings, OPENAI_BANGLA_STT_PROVIDER_ID};
 use reqwest::header::{HeaderValue, AUTHORIZATION, CONTENT_TYPE};
@@ -51,7 +51,7 @@ impl BanglaTranscriptionProvider for OpenAiTranscribeProvider {
 
 /// The API key and model from settings. Also used to check the setup before
 /// recording, so it must not touch the network.
-pub(super) fn credentials(settings: &AppSettings) -> Result<(&str, &str), CloudTranscriptionError> {
+pub(super) fn credentials(settings: &AppSettings) -> Result<(&str, &str), BanglaSttError> {
     let api_key = settings
         .bangla_stt_api_key(OPENAI_BANGLA_STT_PROVIDER_ID)
         .trim();
@@ -62,7 +62,7 @@ pub(super) fn credentials(settings: &AppSettings) -> Result<(&str, &str), CloudT
         .unwrap_or("")
         .trim();
     if api_key.is_empty() || model.is_empty() {
-        return Err(CloudTranscriptionError::MissingConfiguration);
+        return Err(BanglaSttError::MissingConfiguration);
     }
     Ok((api_key, model))
 }
@@ -76,13 +76,13 @@ async fn request_transcript(
     audio: RecordedAudio,
     cancellation: CancellationContext,
     timeout: Duration,
-) -> Result<BanglaTranscript, CloudTranscriptionError> {
+) -> Result<BanglaTranscript, BanglaSttError> {
     if cancellation.is_cancelled() {
-        return Err(CloudTranscriptionError::Cancelled);
+        return Err(BanglaSttError::Cancelled);
     }
 
     let mut auth = HeaderValue::from_str(&format!("Bearer {api_key}"))
-        .map_err(|_| CloudTranscriptionError::InvalidConfiguration)?;
+        .map_err(|_| BanglaSttError::InvalidConfiguration)?;
     auth.set_sensitive(true);
     let (content_type, body) = multipart_body(model, &encode_wav(&audio)?);
 
@@ -92,7 +92,7 @@ async fn request_transcript(
         // A redirect could pass the recording on to another server.
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(|_| CloudTranscriptionError::Provider)?
+        .map_err(|_| BanglaSttError::Provider)?
         .post(url)
         .header(AUTHORIZATION, auth)
         .header(CONTENT_TYPE, content_type)
@@ -101,7 +101,7 @@ async fn request_transcript(
         .await
         .map_err(map_request_error)?;
     if cancellation.is_cancelled() {
-        return Err(CloudTranscriptionError::Cancelled);
+        return Err(BanglaSttError::Cancelled);
     }
     if !response.status().is_success() {
         // The body may repeat private details, so only the status is used.
@@ -113,13 +113,13 @@ async fn request_transcript(
         .await
         .map_err(|error| {
             if error.is_timeout() {
-                CloudTranscriptionError::Timeout
+                BanglaSttError::Timeout
             } else {
-                CloudTranscriptionError::MalformedResponse
+                BanglaSttError::MalformedResponse
             }
         })?;
     if cancellation.is_cancelled() {
-        return Err(CloudTranscriptionError::Cancelled);
+        return Err(BanglaSttError::Cancelled);
     }
     BanglaTranscript::new(reply.text)
 }
@@ -154,15 +154,15 @@ fn multipart_body(model: &str, wav: &[u8]) -> (String, Vec<u8>) {
     (format!("multipart/form-data; boundary={boundary}"), body)
 }
 
-fn map_status(status: StatusCode) -> CloudTranscriptionError {
+fn map_status(status: StatusCode) -> BanglaSttError {
     match status {
-        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => CloudTranscriptionError::Authentication,
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => BanglaSttError::Authentication,
         // OpenAI also answers 429 when the account has no credit left.
-        StatusCode::TOO_MANY_REQUESTS => CloudTranscriptionError::RateLimited,
+        StatusCode::TOO_MANY_REQUESTS => BanglaSttError::RateLimited,
         // The address is fixed, so only the model can be missing.
-        StatusCode::NOT_FOUND => CloudTranscriptionError::InvalidConfiguration,
-        StatusCode::PAYLOAD_TOO_LARGE => CloudTranscriptionError::AudioTooLong,
-        _ => CloudTranscriptionError::Provider,
+        StatusCode::NOT_FOUND => BanglaSttError::InvalidConfiguration,
+        StatusCode::PAYLOAD_TOO_LARGE => BanglaSttError::AudioTooLong,
+        _ => BanglaSttError::Provider,
     }
 }
 
@@ -226,10 +226,7 @@ mod tests {
         )
     }
 
-    async fn send(
-        url: &str,
-        timeout: Duration,
-    ) -> Result<BanglaTranscript, CloudTranscriptionError> {
+    async fn send(url: &str, timeout: Duration) -> Result<BanglaTranscript, BanglaSttError> {
         request_transcript(
             url,
             "test-key",
@@ -277,24 +274,12 @@ mod tests {
     #[tokio::test]
     async fn failures_are_mapped_and_sent_only_once() {
         for (status, error) in [
-            ("401 Unauthorized", CloudTranscriptionError::Authentication),
-            ("403 Forbidden", CloudTranscriptionError::Authentication),
-            (
-                "404 Not Found",
-                CloudTranscriptionError::InvalidConfiguration,
-            ),
-            (
-                "413 Payload Too Large",
-                CloudTranscriptionError::AudioTooLong,
-            ),
-            (
-                "429 Too Many Requests",
-                CloudTranscriptionError::RateLimited,
-            ),
-            (
-                "500 Internal Server Error",
-                CloudTranscriptionError::Provider,
-            ),
+            ("401 Unauthorized", BanglaSttError::Authentication),
+            ("403 Forbidden", BanglaSttError::Authentication),
+            ("404 Not Found", BanglaSttError::InvalidConfiguration),
+            ("413 Payload Too Large", BanglaSttError::AudioTooLong),
+            ("429 Too Many Requests", BanglaSttError::RateLimited),
+            ("500 Internal Server Error", BanglaSttError::Provider),
         ] {
             let (url, requests) = serve(reply(status, "", "{}")).await;
             assert_eq!(send(&url, REQUEST_TIMEOUT).await.unwrap_err(), error);
@@ -310,7 +295,7 @@ mod tests {
 
         assert_eq!(
             send(&url, REQUEST_TIMEOUT).await.unwrap_err(),
-            CloudTranscriptionError::Provider
+            BanglaSttError::Provider
         );
         assert_eq!(other_requests.load(Ordering::SeqCst), 0);
     }
@@ -320,12 +305,12 @@ mod tests {
         let (url, _) = serve(reply("200 OK", "", r#"{"text":" "}"#)).await;
         assert_eq!(
             send(&url, REQUEST_TIMEOUT).await.unwrap_err(),
-            CloudTranscriptionError::EmptyTranscript
+            BanglaSttError::EmptyTranscript
         );
         let (url, _) = serve(reply("200 OK", "", "not json")).await;
         assert_eq!(
             send(&url, REQUEST_TIMEOUT).await.unwrap_err(),
-            CloudTranscriptionError::MalformedResponse
+            BanglaSttError::MalformedResponse
         );
     }
 
@@ -336,7 +321,7 @@ mod tests {
         let url = format!("http://{}", listener.local_addr().unwrap());
         assert_eq!(
             send(&url, Duration::from_millis(200)).await.unwrap_err(),
-            CloudTranscriptionError::Timeout
+            BanglaSttError::Timeout
         );
     }
 
@@ -352,7 +337,7 @@ mod tests {
             REQUEST_TIMEOUT,
         )
         .await;
-        assert_eq!(result.unwrap_err(), CloudTranscriptionError::Cancelled);
+        assert_eq!(result.unwrap_err(), BanglaSttError::Cancelled);
         assert_eq!(requests.load(Ordering::SeqCst), 0);
     }
 
@@ -364,7 +349,7 @@ mod tests {
             .insert("deepgram".into(), "deepgram-key".into());
         assert_eq!(
             credentials(&settings),
-            Err(CloudTranscriptionError::MissingConfiguration)
+            Err(BanglaSttError::MissingConfiguration)
         );
 
         settings

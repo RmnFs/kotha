@@ -12,8 +12,8 @@ use crate::bangla_romanization::{
     RomanizationError, RomanizationInput,
 };
 use crate::bangla_transcription::{
-    check_bangla_stt_setup, transcribe_bangla, BanglaStreamingManager, CancellationContext,
-    CloudTranscriptionError, RecordedAudio, MAX_BANGLA_AUDIO_SAMPLES,
+    check_bangla_stt_setup, transcribe_bangla, BanglaStreamingManager, BanglaSttError,
+    CancellationContext, RecordedAudio, MAX_BANGLA_AUDIO_SAMPLES,
 };
 use crate::managers::audio::AudioRecordingManager;
 use crate::managers::history::HistoryManager;
@@ -913,7 +913,7 @@ fn stop_bangla_recording(
                     }
                 }
             }
-            Ok(_) | Err(CloudTranscriptionError::Cancelled) => {
+            Ok(_) | Err(BanglaSttError::Cancelled) => {
                 debug!("Bangla cloud result suppressed after cancellation");
                 latency.set_error("cancelled");
                 latency.finish(&ah, "cancelled_after_stt", 0, 0);
@@ -925,7 +925,7 @@ fn stop_bangla_recording(
                 latency.set_error(error.event_code());
                 latency.finish(&ah, "stt_failed", 0, 0);
                 // Keep the audio so it can be retried, unless nothing was said.
-                if error != CloudTranscriptionError::EmptyTranscript {
+                if error != BanglaSttError::EmptyTranscript {
                     save_bangla_history(&ah, history_samples, String::new());
                 }
                 change_tray_icon(&ah, TrayIconState::Idle);
@@ -1126,7 +1126,7 @@ fn show_bangla_notice(app: &AppHandle, notice: BanglaNotice) {
 
 /// End a failed STT stage: tell the settings window, then show the notice, or
 /// just hide the overlay when the failure has no notice (cancellation).
-fn report_stt_failure(app: &AppHandle, error: CloudTranscriptionError, provider_id: &str) {
+fn report_stt_failure(app: &AppHandle, error: BanglaSttError, provider_id: &str) {
     emit_bangla_transcription_error(app, error, provider_id);
     match stt_failure_notice(error, provider_id) {
         Some(notice) => show_bangla_notice(app, notice),
@@ -1134,11 +1134,7 @@ fn report_stt_failure(app: &AppHandle, error: CloudTranscriptionError, provider_
     }
 }
 
-fn emit_bangla_transcription_error(
-    app: &AppHandle,
-    error: CloudTranscriptionError,
-    provider_id: &str,
-) {
+fn emit_bangla_transcription_error(app: &AppHandle, error: BanglaSttError, provider_id: &str) {
     // Error variants are deliberately content-free. Do not add provider body,
     // API-key, audio, transcript, or endpoint details to this event or logs.
     warn!("Bangla cloud transcription failed: {}", error.event_code());

@@ -6,8 +6,8 @@
 //! transport details here so a provider swap does not affect actions or audio.
 
 use super::{
-    encode_wav, map_request_error, BanglaTranscript, BanglaTranscriptionProvider,
-    CancellationContext, CloudTranscriptionError, RecordedAudio, TranscriptionFuture,
+    encode_wav, map_request_error, BanglaSttError, BanglaTranscript, BanglaTranscriptionProvider,
+    CancellationContext, RecordedAudio, TranscriptionFuture,
 };
 use crate::settings::{AppSettings, DEEPGRAM_BANGLA_STT_PROVIDER_ID as DEEPGRAM_PROVIDER_ID};
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
@@ -30,7 +30,7 @@ impl BanglaTranscriptionProvider for DeepgramNova3Provider {
     ) -> TranscriptionFuture<'a> {
         Box::pin(async move {
             if cancellation.is_cancelled() {
-                return Err(CloudTranscriptionError::Cancelled);
+                return Err(BanglaSttError::Cancelled);
             }
 
             let (url, api_key) = request_target(settings)?;
@@ -44,7 +44,7 @@ impl BanglaTranscriptionProvider for DeepgramNova3Provider {
                 .await
                 .map_err(map_request_error)?;
             if cancellation.is_cancelled() {
-                return Err(CloudTranscriptionError::Cancelled);
+                return Err(BanglaSttError::Cancelled);
             }
 
             if !response.status().is_success() {
@@ -54,9 +54,9 @@ impl BanglaTranscriptionProvider for DeepgramNova3Provider {
             let body = response
                 .json::<DeepgramResponse>()
                 .await
-                .map_err(|_| CloudTranscriptionError::MalformedResponse)?;
+                .map_err(|_| BanglaSttError::MalformedResponse)?;
             if cancellation.is_cancelled() {
-                return Err(CloudTranscriptionError::Cancelled);
+                return Err(BanglaSttError::Cancelled);
             }
 
             extract_transcript(body)
@@ -66,9 +66,7 @@ impl BanglaTranscriptionProvider for DeepgramNova3Provider {
 
 /// The request URL and API key from settings. Also used to check the setup
 /// before recording, so it must not touch the network.
-pub(super) fn request_target(
-    settings: &AppSettings,
-) -> Result<(Url, &str), CloudTranscriptionError> {
+pub(super) fn request_target(settings: &AppSettings) -> Result<(Url, &str), BanglaSttError> {
     let api_key = settings
         .bangla_stt_api_keys
         .get(DEEPGRAM_PROVIDER_ID)
@@ -76,7 +74,7 @@ pub(super) fn request_target(
         .unwrap_or("")
         .trim();
     if api_key.is_empty() {
-        return Err(CloudTranscriptionError::MissingConfiguration);
+        return Err(BanglaSttError::MissingConfiguration);
     }
 
     let configured_endpoint = settings.bangla_stt_endpoint.trim();
@@ -92,17 +90,16 @@ pub(super) fn request_target(
         .unwrap_or(DEFAULT_DEEPGRAM_MODEL)
         .trim();
     if model.is_empty() {
-        return Err(CloudTranscriptionError::MissingConfiguration);
+        return Err(BanglaSttError::MissingConfiguration);
     }
 
     Ok((deepgram_url(endpoint, model)?, api_key))
 }
 
-fn deepgram_url(endpoint: &str, model: &str) -> Result<Url, CloudTranscriptionError> {
-    let mut url =
-        Url::parse(endpoint).map_err(|_| CloudTranscriptionError::InvalidConfiguration)?;
+fn deepgram_url(endpoint: &str, model: &str) -> Result<Url, BanglaSttError> {
+    let mut url = Url::parse(endpoint).map_err(|_| BanglaSttError::InvalidConfiguration)?;
     if !matches!(url.scheme(), "https" | "http") {
-        return Err(CloudTranscriptionError::InvalidConfiguration);
+        return Err(BanglaSttError::InvalidConfiguration);
     }
     {
         let mut query = url.query_pairs_mut();
@@ -113,39 +110,37 @@ fn deepgram_url(endpoint: &str, model: &str) -> Result<Url, CloudTranscriptionEr
     Ok(url)
 }
 
-fn deepgram_client(api_key: &str) -> Result<reqwest::Client, CloudTranscriptionError> {
+fn deepgram_client(api_key: &str) -> Result<reqwest::Client, BanglaSttError> {
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("audio/wav"));
     let auth = HeaderValue::from_str(&format!("Token {api_key}"))
-        .map_err(|_| CloudTranscriptionError::InvalidConfiguration)?;
+        .map_err(|_| BanglaSttError::InvalidConfiguration)?;
     headers.insert(AUTHORIZATION, auth);
     reqwest::Client::builder()
         .default_headers(headers)
         .connect_timeout(REQUEST_TIMEOUT)
         .timeout(REQUEST_TIMEOUT)
         .build()
-        .map_err(|_| CloudTranscriptionError::Provider)
+        .map_err(|_| BanglaSttError::Provider)
 }
 
-fn map_status(status: StatusCode) -> CloudTranscriptionError {
+fn map_status(status: StatusCode) -> BanglaSttError {
     match status {
-        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => CloudTranscriptionError::Authentication,
-        StatusCode::TOO_MANY_REQUESTS => CloudTranscriptionError::RateLimited,
-        status if status.is_server_error() => CloudTranscriptionError::Provider,
-        _ => CloudTranscriptionError::Provider,
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => BanglaSttError::Authentication,
+        StatusCode::TOO_MANY_REQUESTS => BanglaSttError::RateLimited,
+        status if status.is_server_error() => BanglaSttError::Provider,
+        _ => BanglaSttError::Provider,
     }
 }
 
-fn extract_transcript(
-    response: DeepgramResponse,
-) -> Result<BanglaTranscript, CloudTranscriptionError> {
+fn extract_transcript(response: DeepgramResponse) -> Result<BanglaTranscript, BanglaSttError> {
     let transcript = response
         .results
         .channels
         .first()
         .and_then(|channel| channel.alternatives.first())
         .map(|alternative| alternative.transcript.clone())
-        .ok_or(CloudTranscriptionError::MalformedResponse)?;
+        .ok_or(BanglaSttError::MalformedResponse)?;
     BanglaTranscript::new(transcript)
 }
 
@@ -189,15 +184,15 @@ mod tests {
     fn maps_actionable_http_statuses() {
         assert_eq!(
             map_status(StatusCode::UNAUTHORIZED),
-            CloudTranscriptionError::Authentication
+            BanglaSttError::Authentication
         );
         assert_eq!(
             map_status(StatusCode::TOO_MANY_REQUESTS),
-            CloudTranscriptionError::RateLimited
+            BanglaSttError::RateLimited
         );
         assert_eq!(
             map_status(StatusCode::BAD_GATEWAY),
-            CloudTranscriptionError::Provider
+            BanglaSttError::Provider
         );
     }
 
@@ -218,7 +213,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             extract_transcript(missing).unwrap_err(),
-            CloudTranscriptionError::MalformedResponse
+            BanglaSttError::MalformedResponse
         );
         let empty: DeepgramResponse = serde_json::from_value(serde_json::json!({
             "results": { "channels": [{ "alternatives": [{ "transcript": " " }] }] }
@@ -226,7 +221,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             extract_transcript(empty).unwrap_err(),
-            CloudTranscriptionError::EmptyTranscript
+            BanglaSttError::EmptyTranscript
         );
     }
 

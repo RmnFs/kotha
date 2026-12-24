@@ -5,7 +5,7 @@
 //! parsing, and finalization work happens in the async Deepgram worker.
 
 use super::deepgram_streaming;
-use super::{BanglaTranscript, CloudTranscriptionError, MAX_BANGLA_AUDIO_SAMPLES};
+use super::{BanglaSttError, BanglaTranscript, MAX_BANGLA_AUDIO_SAMPLES};
 use crate::settings::{AppSettings, DEEPGRAM_BANGLA_STT_PROVIDER_ID};
 use log::debug;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,19 +35,19 @@ pub(super) enum StreamCommand {
 /// cancellation, rate limiting, or a recording beyond the product limit).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct StreamingFailure {
-    pub error: CloudTranscriptionError,
+    pub error: BanglaSttError,
     pub fallback_allowed: bool,
 }
 
 impl StreamingFailure {
-    pub(super) fn recoverable(error: CloudTranscriptionError) -> Self {
+    pub(super) fn recoverable(error: BanglaSttError) -> Self {
         Self {
             error,
             fallback_allowed: true,
         }
     }
 
-    pub(super) fn terminal(error: CloudTranscriptionError) -> Self {
+    pub(super) fn terminal(error: BanglaSttError) -> Self {
         Self {
             error,
             fallback_allowed: false,
@@ -56,8 +56,8 @@ impl StreamingFailure {
 
     fn from_abort(reason: AbortReason) -> Self {
         match reason {
-            AbortReason::Cancelled => Self::terminal(CloudTranscriptionError::Cancelled),
-            AbortReason::QueueOverflow => Self::recoverable(CloudTranscriptionError::Provider),
+            AbortReason::Cancelled => Self::terminal(BanglaSttError::Cancelled),
+            AbortReason::QueueOverflow => Self::recoverable(BanglaSttError::Provider),
         }
     }
 }
@@ -106,7 +106,7 @@ impl BanglaStreamingManager {
 
         if settings.bangla_stt_provider_id != DEEPGRAM_BANGLA_STT_PROVIDER_ID {
             *self.active.lock().unwrap() = Some(ActiveSession::Failed(StreamingFailure::terminal(
-                CloudTranscriptionError::UnsupportedProvider,
+                BanglaSttError::UnsupportedProvider,
             )));
             return;
         }
@@ -206,14 +206,12 @@ impl BanglaStreamingManager {
 
                     match tokio::time::timeout(SESSION_RESULT_TIMEOUT, session.result).await {
                         Ok(Ok(result)) => Some(result),
-                        Ok(Err(_)) => Some(Err(StreamingFailure::recoverable(
-                            CloudTranscriptionError::Provider,
-                        ))),
+                        Ok(Err(_)) => {
+                            Some(Err(StreamingFailure::recoverable(BanglaSttError::Provider)))
+                        }
                         Err(_) => {
                             let _ = session.abort.send(Some(AbortReason::Cancelled));
-                            Some(Err(StreamingFailure::recoverable(
-                                CloudTranscriptionError::Timeout,
-                            )))
+                            Some(Err(StreamingFailure::recoverable(BanglaSttError::Timeout)))
                         }
                     }
                 }
@@ -270,7 +268,7 @@ mod tests {
             .await
             .expect("streaming was selected")
             .expect_err("missing credentials must fail");
-        assert_eq!(failure.error, CloudTranscriptionError::MissingConfiguration);
+        assert_eq!(failure.error, BanglaSttError::MissingConfiguration);
         assert!(!failure.fallback_allowed);
     }
 

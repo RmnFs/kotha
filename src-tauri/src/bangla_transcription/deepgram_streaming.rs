@@ -4,7 +4,7 @@
 //! text, response bodies, or WebSocket close descriptions.
 
 use super::streaming::{AbortReason, StreamCommand, StreamingFailure};
-use super::{BanglaTranscript, CloudTranscriptionError};
+use super::{BanglaSttError, BanglaTranscript};
 use crate::settings::{AppSettings, DEEPGRAM_BANGLA_STT_PROVIDER_ID as DEEPGRAM_PROVIDER_ID};
 use futures_util::{SinkExt, StreamExt};
 use reqwest::Url;
@@ -40,7 +40,7 @@ impl DeepgramStreamingConfig {
             .trim();
         if api_key.is_empty() {
             return Err(StreamingFailure::terminal(
-                CloudTranscriptionError::MissingConfiguration,
+                BanglaSttError::MissingConfiguration,
             ));
         }
 
@@ -58,7 +58,7 @@ impl DeepgramStreamingConfig {
             .trim();
         if model.is_empty() {
             return Err(StreamingFailure::terminal(
-                CloudTranscriptionError::MissingConfiguration,
+                BanglaSttError::MissingConfiguration,
             ));
         }
 
@@ -71,18 +71,18 @@ impl DeepgramStreamingConfig {
 
 fn streaming_url(endpoint: &str, model: &str) -> Result<Url, StreamingFailure> {
     let mut url = Url::parse(endpoint)
-        .map_err(|_| StreamingFailure::terminal(CloudTranscriptionError::InvalidConfiguration))?;
+        .map_err(|_| StreamingFailure::terminal(BanglaSttError::InvalidConfiguration))?;
     let websocket_scheme = match url.scheme() {
         "https" | "wss" => "wss",
         "http" | "ws" => "ws",
         _ => {
             return Err(StreamingFailure::terminal(
-                CloudTranscriptionError::InvalidConfiguration,
+                BanglaSttError::InvalidConfiguration,
             ))
         }
     };
     url.set_scheme(websocket_scheme)
-        .map_err(|_| StreamingFailure::terminal(CloudTranscriptionError::InvalidConfiguration))?;
+        .map_err(|_| StreamingFailure::terminal(BanglaSttError::InvalidConfiguration))?;
     {
         let mut query = url.query_pairs_mut();
         query.append_pair("model", model);
@@ -100,12 +100,13 @@ pub(super) async fn run(
     mut commands: mpsc::Receiver<StreamCommand>,
     mut abort: watch::Receiver<Option<AbortReason>>,
 ) -> Result<BanglaTranscript, StreamingFailure> {
-    let mut request =
-        config.url.as_str().into_client_request().map_err(|_| {
-            StreamingFailure::terminal(CloudTranscriptionError::InvalidConfiguration)
-        })?;
+    let mut request = config
+        .url
+        .as_str()
+        .into_client_request()
+        .map_err(|_| StreamingFailure::terminal(BanglaSttError::InvalidConfiguration))?;
     let authorization = HeaderValue::from_str(&format!("Token {}", config.api_key))
-        .map_err(|_| StreamingFailure::terminal(CloudTranscriptionError::InvalidConfiguration))?;
+        .map_err(|_| StreamingFailure::terminal(BanglaSttError::InvalidConfiguration))?;
     request.headers_mut().insert(AUTHORIZATION, authorization);
 
     let connect = tokio_tungstenite::connect_async(request);
@@ -115,7 +116,7 @@ pub(super) async fn run(
             match result {
                 Ok(Ok(connection)) => connection,
                 Ok(Err(error)) => return Err(map_websocket_error(error)),
-                Err(_) => return Err(StreamingFailure::recoverable(CloudTranscriptionError::Timeout)),
+                Err(_) => return Err(StreamingFailure::recoverable(BanglaSttError::Timeout)),
             }
         }
     };
@@ -151,7 +152,7 @@ pub(super) async fn run(
                     }
                     None => {
                         return Err(StreamingFailure::recoverable(
-                            CloudTranscriptionError::Provider,
+                            BanglaSttError::Provider,
                         ));
                     }
                 }
@@ -182,7 +183,7 @@ pub(super) async fn run(
                     }
                     Some(Ok(Message::Close(_))) | None => {
                         return Err(StreamingFailure::recoverable(
-                            CloudTranscriptionError::Provider,
+                            BanglaSttError::Provider,
                         ));
                     }
                     Some(Ok(_)) => {}
@@ -191,7 +192,7 @@ pub(super) async fn run(
             }
             _ = wait_for_deadline(finalize_deadline) => {
                 return Err(StreamingFailure::recoverable(
-                    CloudTranscriptionError::Timeout,
+                    BanglaSttError::Timeout,
                 ));
             }
         }
@@ -218,32 +219,28 @@ async fn wait_for_deadline(deadline: Option<Instant>) {
 
 fn failure_from_abort(reason: AbortReason) -> StreamingFailure {
     match reason {
-        AbortReason::Cancelled => StreamingFailure::terminal(CloudTranscriptionError::Cancelled),
-        AbortReason::QueueOverflow => {
-            StreamingFailure::recoverable(CloudTranscriptionError::Provider)
-        }
+        AbortReason::Cancelled => StreamingFailure::terminal(BanglaSttError::Cancelled),
+        AbortReason::QueueOverflow => StreamingFailure::recoverable(BanglaSttError::Provider),
     }
 }
 
 fn map_websocket_error(error: WebSocketError) -> StreamingFailure {
     match error {
         WebSocketError::Http(response) => match response.status().as_u16() {
-            401 | 403 => StreamingFailure::terminal(CloudTranscriptionError::Authentication),
-            429 => StreamingFailure::terminal(CloudTranscriptionError::RateLimited),
-            400 => StreamingFailure::terminal(CloudTranscriptionError::InvalidConfiguration),
-            404 | 405 => StreamingFailure::recoverable(CloudTranscriptionError::Provider),
-            status if status >= 500 => {
-                StreamingFailure::recoverable(CloudTranscriptionError::Provider)
-            }
-            _ => StreamingFailure::recoverable(CloudTranscriptionError::Provider),
+            401 | 403 => StreamingFailure::terminal(BanglaSttError::Authentication),
+            429 => StreamingFailure::terminal(BanglaSttError::RateLimited),
+            400 => StreamingFailure::terminal(BanglaSttError::InvalidConfiguration),
+            404 | 405 => StreamingFailure::recoverable(BanglaSttError::Provider),
+            status if status >= 500 => StreamingFailure::recoverable(BanglaSttError::Provider),
+            _ => StreamingFailure::recoverable(BanglaSttError::Provider),
         },
         WebSocketError::Io(_) | WebSocketError::Tls(_) => {
-            StreamingFailure::recoverable(CloudTranscriptionError::Offline)
+            StreamingFailure::recoverable(BanglaSttError::Offline)
         }
         WebSocketError::Url(_) | WebSocketError::HttpFormat(_) => {
-            StreamingFailure::terminal(CloudTranscriptionError::InvalidConfiguration)
+            StreamingFailure::terminal(BanglaSttError::InvalidConfiguration)
         }
-        _ => StreamingFailure::recoverable(CloudTranscriptionError::Provider),
+        _ => StreamingFailure::recoverable(BanglaSttError::Provider),
     }
 }
 
@@ -272,13 +269,13 @@ impl TranscriptAccumulator {
             || result.duration < 0.0
         {
             return Err(StreamingFailure::recoverable(
-                CloudTranscriptionError::MalformedResponse,
+                BanglaSttError::MalformedResponse,
             ));
         }
 
         let Some(alternative) = result.channel.alternatives.into_iter().next() else {
             return Err(StreamingFailure::recoverable(
-                CloudTranscriptionError::MalformedResponse,
+                BanglaSttError::MalformedResponse,
             ));
         };
         let text = alternative.transcript.trim();
@@ -304,13 +301,11 @@ fn consume_response(
     transcript: &mut TranscriptAccumulator,
 ) -> Result<bool, StreamingFailure> {
     let value: serde_json::Value = serde_json::from_str(text)
-        .map_err(|_| StreamingFailure::recoverable(CloudTranscriptionError::MalformedResponse))?;
+        .map_err(|_| StreamingFailure::recoverable(BanglaSttError::MalformedResponse))?;
     match value.get("type").and_then(serde_json::Value::as_str) {
         Some("Results") => {
-            let result =
-                serde_json::from_value::<DeepgramStreamingResult>(value).map_err(|_| {
-                    StreamingFailure::recoverable(CloudTranscriptionError::MalformedResponse)
-                })?;
+            let result = serde_json::from_value::<DeepgramStreamingResult>(value)
+                .map_err(|_| StreamingFailure::recoverable(BanglaSttError::MalformedResponse))?;
             transcript.insert(result)?;
             Ok(false)
         }
@@ -323,7 +318,7 @@ fn consume_response(
         )),
         Some(_) => Ok(false),
         None => Err(StreamingFailure::recoverable(
-            CloudTranscriptionError::MalformedResponse,
+            BanglaSttError::MalformedResponse,
         )),
     }
 }
@@ -331,13 +326,13 @@ fn consume_response(
 fn map_provider_error_code(code: &str) -> StreamingFailure {
     let normalized = code.to_ascii_lowercase();
     if normalized.contains("auth") || normalized.contains("token") {
-        StreamingFailure::terminal(CloudTranscriptionError::Authentication)
+        StreamingFailure::terminal(BanglaSttError::Authentication)
     } else if normalized.contains("rate") || normalized.contains("limit") {
-        StreamingFailure::terminal(CloudTranscriptionError::RateLimited)
+        StreamingFailure::terminal(BanglaSttError::RateLimited)
     } else if normalized.contains("invalid") || normalized.contains("data") {
-        StreamingFailure::terminal(CloudTranscriptionError::InvalidConfiguration)
+        StreamingFailure::terminal(BanglaSttError::InvalidConfiguration)
     } else {
-        StreamingFailure::recoverable(CloudTranscriptionError::Provider)
+        StreamingFailure::recoverable(BanglaSttError::Provider)
     }
 }
 
@@ -426,7 +421,7 @@ mod tests {
     #[test]
     fn empty_final_stream_is_recoverable_for_batch_fallback() {
         let failure = TranscriptAccumulator::default().finish().unwrap_err();
-        assert_eq!(failure.error, CloudTranscriptionError::EmptyTranscript);
+        assert_eq!(failure.error, BanglaSttError::EmptyTranscript);
         assert!(failure.fallback_allowed);
     }
 
@@ -527,7 +522,7 @@ mod tests {
         abort_tx.send(Some(AbortReason::Cancelled)).unwrap();
 
         let failure = worker.await.unwrap().unwrap_err();
-        assert_eq!(failure.error, CloudTranscriptionError::Cancelled);
+        assert_eq!(failure.error, BanglaSttError::Cancelled);
         assert!(!failure.fallback_allowed);
         server.abort();
     }
