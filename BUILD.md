@@ -64,7 +64,7 @@ Quit any running Kotha with Cmd+Q, then drag `Kotha.app` into Applications and c
 
 - The installed app does not update itself. Build and replace it for each new version.
 - The installed app and `bun run tauri dev` share the same data, and only one can run at a time.
-- To test with separate settings, keys, history and models, next to the installed app, give the test version its own identifier:
+- To test with separate settings, keys, history and models, give the test version its own identifier. Quit the installed app first, or both react to the same shortcuts:
 
   ```bash
   bun run tauri dev --config '{"identifier":"rmn.kotha.test"}'
