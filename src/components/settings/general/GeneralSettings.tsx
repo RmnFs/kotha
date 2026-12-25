@@ -1,64 +1,82 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { MicrophoneSelector } from "../MicrophoneSelector";
-import { ChannelSelector } from "../ChannelSelector";
-import { ShortcutInput } from "../ShortcutInput";
+import { useBangla } from "@/hooks/useBangla";
+import { useDeviceName } from "@/hooks/useDeviceName";
+import { useEnglish } from "@/hooks/useEnglish";
+import { useSettings } from "@/hooks/useSettings";
+import { AdvancedSection } from "../../ui/AdvancedSection";
 import { SettingsGroup } from "../../ui/SettingsGroup";
 import { SettingsPage } from "../../ui/SettingsPage";
-import { OutputDeviceSelector } from "../OutputDeviceSelector";
-import { PushToTalk } from "../PushToTalk";
-import { DoubleTapFn } from "../DoubleTapFn";
-import { FnKeyWarning } from "../FnKeyWarning";
-import { AudioFeedback } from "../AudioFeedback";
-import { useOsType } from "../../../hooks/useOsType";
-import { useSettings } from "../../../hooks/useSettings";
-import { VolumeSlider } from "../VolumeSlider";
+import { AfterText, SendKey } from "../AfterText";
+import { AutostartToggle } from "../AutostartToggle";
+import { ChannelSelector } from "../ChannelSelector";
+import { ClamshellMicrophoneSelector } from "../ClamshellMicrophoneSelector";
+import { ClipboardHandlingSetting } from "../ClipboardHandling";
+import { MicrophoneBetweenRecordings } from "../MicrophoneBetweenRecordings";
+import { MicrophoneSelector } from "../MicrophoneSelector";
+import { ModelUnloadTimeoutSetting } from "../ModelUnloadTimeout";
 import { MuteWhileRecording } from "../MuteWhileRecording";
+import { OutputDeviceSelector } from "../OutputDeviceSelector";
+import { PasteMethodSetting } from "../PasteMethod";
+import { PlaySounds } from "../PlaySounds";
+import { RecordingBar, RecordingBarPosition } from "../RecordingBar";
+import { ShowTrayIcon } from "../ShowTrayIcon";
+import { SoundPicker } from "../SoundPicker";
+import { StartHidden } from "../StartHidden";
 import { ThemeSelector } from "../ThemeSelector";
-import { BanglaScript } from "./BanglaScript";
-import { RouteCards } from "./RouteCards";
+import { TypingToolSetting } from "../TypingTool";
+import { VoiceActivityDetection } from "../VoiceActivityDetection";
 
 export const GeneralSettings: React.FC = () => {
   const { t } = useTranslation();
-  const { audioFeedbackEnabled, getSetting } = useSettings();
-  const osType = useOsType();
-  const isMac = osType === "macos";
-  const doubleTapEnabled =
-    isMac &&
-    getSetting("keyboard_implementation") === "handy_keys" &&
-    (getSetting("double_tap_fn") ?? "off") !== "off";
+  const device = useDeviceName();
+  const { audioFeedbackEnabled } = useSettings();
+  const { onDevice: banglaOnDevice } = useBangla();
+  const { online: englishOnline } = useEnglish();
 
   return (
-    <SettingsPage title={t("settings.general.title")}>
-      <RouteCards />
-      {doubleTapEnabled && <FnKeyWarning />}
-      <SettingsGroup title={t("settings.general.groups.shortcuts")}>
-        {isMac && <DoubleTapFn />}
-        <ShortcutInput shortcutId="transcribe_bangla_romanized" />
-        <ShortcutInput shortcutId="transcribe" />
-        <PushToTalk />
-        {/* Not on Linux: its dynamic shortcuts are unstable, so the backend
-            never registers Cancel there. */}
-        {osType !== "linux" && <ShortcutInput shortcutId="cancel" />}
-      </SettingsGroup>
-      <SettingsGroup title={t("settings.general.groups.bangla")}>
-        <BanglaScript />
-      </SettingsGroup>
+    <SettingsPage title={t("sidebar.general")}>
       <SettingsGroup title={t("settings.sound.title")}>
         <MicrophoneSelector />
         <ChannelSelector />
         <MuteWhileRecording />
-        <AudioFeedback />
-        {audioFeedbackEnabled && (
-          <>
-            <VolumeSlider />
-            <OutputDeviceSelector />
-          </>
-        )}
+        <PlaySounds />
       </SettingsGroup>
-      <SettingsGroup title={t("settings.general.groups.appearance")}>
+      <SettingsGroup title={t("settings.general.groups.typing")}>
+        <AfterText />
+      </SettingsGroup>
+      <SettingsGroup title={t("settings.general.groups.app", { device })}>
+        <RecordingBar />
         <ThemeSelector />
+        <AutostartToggle />
+        <ShowTrayIcon />
       </SettingsGroup>
+
+      <AdvancedSection>
+        <SettingsGroup title={t("settings.general.groups.sound")}>
+          <ClamshellMicrophoneSelector />
+          <MicrophoneBetweenRecordings />
+          <VoiceActivityDetection />
+          {audioFeedbackEnabled && (
+            <>
+              <OutputDeviceSelector />
+              <SoundPicker />
+            </>
+          )}
+        </SettingsGroup>
+        <SettingsGroup title={t("settings.general.groups.text")}>
+          <PasteMethodSetting />
+          <TypingToolSetting />
+          <SendKey />
+          <ClipboardHandlingSetting />
+        </SettingsGroup>
+        <SettingsGroup title={t("settings.general.groups.window")}>
+          <RecordingBarPosition />
+          <StartHidden />
+          {/* Only models on this device use memory. */}
+          {(!englishOnline || banglaOnDevice) && <ModelUnloadTimeoutSetting />}
+        </SettingsGroup>
+      </AdvancedSection>
     </SettingsPage>
   );
 };

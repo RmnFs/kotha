@@ -55,9 +55,9 @@ export const ModelRow: React.FC<ModelRowProps> = ({
         </div>
         <span className="text-sm font-semibold tabular-nums">
           {waiting
-            ? t("settings.models.english.waiting", { percentage: rounded })
+            ? t("settings.models.waiting", { percentage: rounded })
             : speed > 0
-              ? t("settings.models.english.progress", {
+              ? t("settings.models.progress", {
                   percentage: rounded,
                   speed: speed.toFixed(1),
                 })
@@ -66,10 +66,10 @@ export const ModelRow: React.FC<ModelRowProps> = ({
         <Button
           variant="secondary"
           size="row"
-          aria-label={label(t("settings.models.english.cancel"))}
+          aria-label={label(t("settings.models.cancel"))}
           onClick={onCancel}
         >
-          {t("settings.models.english.cancel")}
+          {t("settings.models.cancel")}
         </Button>
       </div>
     );
@@ -89,17 +89,17 @@ export const ModelRow: React.FC<ModelRowProps> = ({
             role="status"
             className="min-w-22 text-center text-base font-semibold"
           >
-            {t("settings.models.english.inUse")}
+            {t("settings.models.inUse")}
           </span>
         ) : (
           <Button
             variant="secondary"
             size="row"
             className="min-w-22"
-            aria-label={label(t("settings.models.english.use"))}
+            aria-label={label(t("settings.models.use"))}
             onClick={onUse}
           >
-            {t("settings.models.english.use")}
+            {t("settings.models.use")}
           </Button>
         )}
       </div>
@@ -118,10 +118,10 @@ export const ModelRow: React.FC<ModelRowProps> = ({
         <Button
           variant="secondary"
           size="row"
-          aria-label={label(t("settings.models.english.continue"))}
+          aria-label={label(t("settings.models.continue"))}
           onClick={onDownload}
         >
-          {t("settings.models.english.continue")}
+          {t("settings.models.continue")}
         </Button>
       </div>
     );
@@ -130,10 +130,10 @@ export const ModelRow: React.FC<ModelRowProps> = ({
       <Button
         variant="secondary"
         size="row"
-        aria-label={label(t("settings.models.english.download"))}
+        aria-label={label(t("settings.models.download"))}
         onClick={onDownload}
       >
-        {t("settings.models.english.download")}
+        {t("settings.models.download")}
       </Button>
     );
   } else {
@@ -144,7 +144,7 @@ export const ModelRow: React.FC<ModelRowProps> = ({
     }[status];
     controls = (
       <span role="status" className="text-base font-semibold">
-        {t(`settings.models.english.${key}`)}
+        {t(`settings.models.${key}`)}
       </span>
     );
   }

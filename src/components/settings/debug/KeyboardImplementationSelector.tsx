@@ -12,14 +12,7 @@ const KEYBOARD_IMPLEMENTATION_OPTIONS: DropdownOption[] = [
   { value: "tauri", label: "Tauri" },
 ];
 
-interface KeyboardImplementationSelectorProps {
-  descriptionMode?: "tooltip" | "inline";
-  grouped?: boolean;
-}
-
-export const KeyboardImplementationSelector: React.FC<
-  KeyboardImplementationSelectorProps
-> = ({ descriptionMode = "tooltip", grouped = false }) => {
+export const KeyboardImplementationSelector: React.FC = () => {
   const { t } = useTranslation();
   const { getSetting, isUpdating, refreshSettings } = useSettings();
   const osType = useOsType();
@@ -59,9 +52,6 @@ export const KeyboardImplementationSelector: React.FC<
       description={t("settings.debug.keyboardImplementation.description", {
         context: osType,
       })}
-      descriptionMode={descriptionMode}
-      grouped={grouped}
-      layout="horizontal"
     >
       <Dropdown
         segmented

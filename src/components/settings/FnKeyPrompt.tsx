@@ -27,7 +27,7 @@ export const FnKeyPrompt: React.FC<FnKeyPromptProps> = ({
   return (
     <Dialog
       open
-      title={t("settings.general.doubleTapFn.prompt.title")}
+      title={t("settings.shortcuts.fn.prompt.title")}
       closeLabel={t("common.close")}
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -37,7 +37,7 @@ export const FnKeyPrompt: React.FC<FnKeyPromptProps> = ({
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
-            {t("settings.general.doubleTapFn.prompt.later")}
+            {t("settings.shortcuts.fn.prompt.later")}
           </Button>
           <Button
             onClick={() => {
@@ -45,19 +45,17 @@ export const FnKeyPrompt: React.FC<FnKeyPromptProps> = ({
               void openSettings();
             }}
           >
-            {t("settings.general.doubleTapFn.conflict.open")}
+            {t("settings.shortcuts.fn.conflict.open")}
           </Button>
         </>
       }
     >
       <div className="space-y-2 text-sm">
-        <p className="font-medium">
-          {t("settings.general.doubleTapFn.conflict.fix")}
-        </p>
+        <p className="font-medium">{t("settings.shortcuts.fn.conflict.fix")}</p>
         <p className="text-mid-gray">
-          {t(`settings.general.doubleTapFn.conflict.${action}`)}
+          {t(`settings.shortcuts.fn.conflict.${action}`)}
           {". "}
-          {t(`settings.general.doubleTapFn.prompt.effect.${action}`)}
+          {t(`settings.shortcuts.fn.prompt.effect.${action}`)}
         </p>
       </div>
     </Dialog>

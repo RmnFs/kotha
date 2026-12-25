@@ -4,11 +4,15 @@ import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { commands } from "@/bindings";
 import { useBangla } from "@/hooks/useBangla";
+import { useDeviceName } from "@/hooks/useDeviceName";
 import { useEnglish } from "@/hooks/useEnglish";
+import { useOsType } from "@/hooks/useOsType";
+import { useSettings } from "@/hooks/useSettings";
 import { SettingsGroup } from "../../ui/SettingsGroup";
 import { SettingsPage } from "../../ui/SettingsPage";
 import { SettingContainer } from "../../ui/SettingContainer";
 import { Button } from "../../ui/Button";
+import { ToggleSwitch } from "../../ui/ToggleSwitch";
 import { FolderRow } from "../FolderRow";
 import { ShowWhatsNewOnUpdate } from "../ShowWhatsNewOnUpdate";
 
@@ -24,7 +28,7 @@ const CREDITS = [
 
 interface InfoRowProps {
   title: string;
-  description: string;
+  description?: string;
   value?: string;
   url?: string;
 }
@@ -63,8 +67,10 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({
   showCredits = false,
 }) => {
   const { t } = useTranslation();
-  const { engine, onDevice, letters, usesLetterService, ...bangla } =
-    useBangla();
+  const device = useDeviceName();
+  const osType = useOsType();
+  const { getSetting, updateSetting, isUpdating } = useSettings();
+  const bangla = useBangla();
   const english = useEnglish();
   const [version, setVersion] = useState("");
   const credits = useRef<HTMLDivElement>(null);
@@ -73,16 +79,25 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({
     if (showCredits) credits.current?.scrollIntoView();
   }, [showCredits]);
 
+  const voice = (online: boolean, service: string) =>
+    online
+      ? t("settings.privacy.voiceGoesTo", { service })
+      : t("settings.privacy.voiceStays", { device });
   const banglaPrivacy =
-    engine === "not_set"
-      ? "banglaNotSetUp"
-      : onDevice
-        ? usesLetterService && bangla.letterProvider
-          ? "banglaOnDeviceThenService"
-          : "banglaOnDevice"
-        : letters
-          ? "bangla"
-          : "banglaScript";
+    bangla.engine === "not_set"
+      ? t("settings.status.notSetUp")
+      : [
+          voice(!bangla.onDevice, bangla.sttService),
+          bangla.usesLetterService &&
+            bangla.letterProvider &&
+            (bangla.onDevice || bangla.letterProvider !== bangla.sttProvider) &&
+            t(
+              `settings.privacy.${bangla.onDevice ? "onlyTextGoesTo" : "thenTextGoesTo"}`,
+              { service: bangla.letterService },
+            ),
+        ]
+          .filter(Boolean)
+          .join(" ");
 
   useEffect(() => {
     getVersion()
@@ -107,28 +122,10 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({
       </SettingsGroup>
 
       <SettingsGroup title={t("settings.about.groups.privacy")}>
+        <InfoRow title="বাংলা" description={banglaPrivacy} />
         <InfoRow
-          title={t("settings.general.languages.english")}
-          description={t(
-            `settings.about.privacy.${english.online ? "englishOnline" : "english"}`,
-            { service: english.service },
-          )}
-          value={t(
-            `settings.about.privacy.${english.online ? "online" : "offline"}`,
-          )}
-        />
-        <InfoRow
-          title={t("settings.general.languages.bangla")}
-          description={t(`settings.about.privacy.${banglaPrivacy}`, {
-            service: onDevice ? bangla.letterService : bangla.sttService,
-          })}
-          value={
-            banglaPrivacy === "banglaNotSetUp"
-              ? undefined
-              : t(
-                  `settings.about.privacy.${banglaPrivacy === "banglaOnDevice" ? "offline" : "online"}`,
-                )
-          }
+          title={t("sidebar.english")}
+          description={voice(english.online, english.serviceName)}
         />
       </SettingsGroup>
 
@@ -161,6 +158,18 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({
           ))}
         </SettingsGroup>
       </div>
+
+      <SettingsGroup title={t("settings.about.groups.debug")}>
+        <ToggleSwitch
+          label={t("settings.about.debug.label")}
+          description={t("settings.about.debug.description", {
+            keys: t("settings.about.debug.keys", { context: osType }),
+          })}
+          checked={getSetting("debug_mode") ?? false}
+          onChange={(enabled) => void updateSetting("debug_mode", enabled)}
+          isUpdating={isUpdating("debug_mode")}
+        />
+      </SettingsGroup>
     </SettingsPage>
   );
 };

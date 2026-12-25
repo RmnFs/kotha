@@ -7,11 +7,6 @@ import { useOsType } from "../../hooks/useOsType";
 import { commands } from "@/bindings";
 import type { TypingTool } from "@/bindings";
 
-interface TypingToolProps {
-  descriptionMode?: "inline" | "tooltip";
-  grouped?: boolean;
-}
-
 const allToolLabels: Record<string, string> = {
   wtype: "wtype",
   kwtype: "kwtype",
@@ -20,63 +15,56 @@ const allToolLabels: Record<string, string> = {
   xdotool: "xdotool",
 };
 
-export const TypingToolSetting: React.FC<TypingToolProps> = React.memo(
-  ({ descriptionMode = "tooltip", grouped = false }) => {
-    const { t } = useTranslation();
-    const { getSetting, updateSetting, isUpdating } = useSettings();
-    const osType = useOsType();
-    const [availableTools, setAvailableTools] = useState<string[] | null>(null);
+export const TypingToolSetting: React.FC = React.memo(() => {
+  const { t } = useTranslation();
+  const { getSetting, updateSetting, isUpdating } = useSettings();
+  const osType = useOsType();
+  const [availableTools, setAvailableTools] = useState<string[] | null>(null);
 
-    useEffect(() => {
-      if (osType !== "linux") return;
-      commands
-        .getAvailableTypingTools()
-        .then(setAvailableTools)
-        .catch(() => {
-          setAvailableTools(["auto"]);
-        });
-    }, [osType]);
+  useEffect(() => {
+    if (osType !== "linux") return;
+    commands
+      .getAvailableTypingTools()
+      .then(setAvailableTools)
+      .catch(() => {
+        setAvailableTools(["auto"]);
+      });
+  }, [osType]);
 
-    // Only show this setting on Linux
-    if (osType !== "linux") {
-      return null;
-    }
+  // Only show this setting on Linux
+  if (osType !== "linux") {
+    return null;
+  }
 
-    // Only show if paste method is "direct"
-    const pasteMethod = getSetting("paste_method");
-    if (pasteMethod !== "direct") {
-      return null;
-    }
+  // Only show if paste method is "direct"
+  const pasteMethod = getSetting("paste_method");
+  if (pasteMethod !== "direct") {
+    return null;
+  }
 
-    const tools = availableTools ?? ["auto"];
-    const typingToolOptions = tools.map((tool) =>
-      tool === "auto"
-        ? {
-            value: "auto",
-            label: t("settings.advanced.typingTool.options.auto"),
-          }
-        : { value: tool, label: allToolLabels[tool] ?? tool },
-    );
+  const tools = availableTools ?? ["auto"];
+  const typingToolOptions = tools.map((tool) =>
+    tool === "auto"
+      ? {
+          value: "auto",
+          label: t("settings.advanced.typingTool.options.auto"),
+        }
+      : { value: tool, label: allToolLabels[tool] ?? tool },
+  );
 
-    const selectedTool = (getSetting("typing_tool") || "auto") as TypingTool;
+  const selectedTool = (getSetting("typing_tool") || "auto") as TypingTool;
 
-    return (
-      <SettingContainer
-        title={t("settings.advanced.typingTool.title")}
-        description={t("settings.advanced.typingTool.description")}
-        descriptionMode={descriptionMode}
-        grouped={grouped}
-        tooltipPosition="bottom"
-      >
-        <Dropdown
-          options={typingToolOptions}
-          selectedValue={selectedTool}
-          onSelect={(value) =>
-            updateSetting("typing_tool", value as TypingTool)
-          }
-          disabled={isUpdating("typing_tool")}
-        />
-      </SettingContainer>
-    );
-  },
-);
+  return (
+    <SettingContainer
+      title={t("settings.advanced.typingTool.title")}
+      description={t("settings.advanced.typingTool.description")}
+    >
+      <Dropdown
+        options={typingToolOptions}
+        selectedValue={selectedTool}
+        onSelect={(value) => updateSetting("typing_tool", value as TypingTool)}
+        disabled={isUpdating("typing_tool")}
+      />
+    </SettingContainer>
+  );
+});

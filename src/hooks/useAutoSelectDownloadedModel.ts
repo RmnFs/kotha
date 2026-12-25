@@ -20,7 +20,7 @@ export const useAutoSelectDownloadedModel = (enabled: boolean) => {
         try {
           if (!(await commands.isRecording())) await selectModel(event.payload);
         } catch {
-          // The user can still choose the model on the Models page.
+          // The user can still choose the model on the English page.
         }
       }, 500);
     });

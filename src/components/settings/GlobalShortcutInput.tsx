@@ -13,15 +13,11 @@ import { commands } from "@/bindings";
 import { toast } from "sonner";
 
 interface GlobalShortcutInputProps {
-  descriptionMode?: "inline" | "tooltip";
-  grouped?: boolean;
   shortcutId: string;
   disabled?: boolean;
 }
 
 export const GlobalShortcutInput: React.FC<GlobalShortcutInputProps> = ({
-  descriptionMode = "tooltip",
-  grouped = false,
   shortcutId,
   disabled = false,
 }) => {
@@ -108,7 +104,7 @@ export const GlobalShortcutInput: React.FC<GlobalShortcutInputProps> = ({
           } catch (error) {
             console.error("Failed to change binding:", error);
             toast.error(
-              t("settings.general.shortcut.errors.set", {
+              t("settings.shortcuts.keys.errors.set", {
                 error: String(error),
               }),
             );
@@ -119,7 +115,7 @@ export const GlobalShortcutInput: React.FC<GlobalShortcutInputProps> = ({
                 await updateBinding(editingShortcutId, originalBinding);
               } catch (resetError) {
                 console.error("Failed to reset binding:", resetError);
-                toast.error(t("settings.general.shortcut.errors.reset"));
+                toast.error(t("settings.shortcuts.keys.errors.reset"));
               }
             }
           }
@@ -148,7 +144,7 @@ export const GlobalShortcutInput: React.FC<GlobalShortcutInputProps> = ({
             await updateBinding(editingShortcutId, originalBinding);
           } catch (error) {
             console.error("Failed to restore original binding:", error);
-            toast.error(t("settings.general.shortcut.errors.restore"));
+            toast.error(t("settings.shortcuts.keys.errors.restore"));
           }
         }
         await commands.resumeAllBindings().catch(console.error);
@@ -197,7 +193,7 @@ export const GlobalShortcutInput: React.FC<GlobalShortcutInputProps> = ({
   // Format the current shortcut keys being recorded
   const formatCurrentKeys = (): string => {
     if (recordedKeys.length === 0)
-      return t("settings.general.shortcut.pressKeys");
+      return t("settings.shortcuts.keys.pressKeys");
 
     // Use the same formatting as the display to ensure consistency
     return formatKeyCombination(recordedKeys.join("+"), osType);
@@ -212,13 +208,11 @@ export const GlobalShortcutInput: React.FC<GlobalShortcutInputProps> = ({
   if (isLoading) {
     return (
       <SettingContainer
-        title={t("settings.general.shortcut.title")}
-        description={t("settings.general.shortcut.description")}
-        descriptionMode={descriptionMode}
-        grouped={grouped}
+        title={t("settings.shortcuts.keys.title")}
+        description={t("settings.shortcuts.keys.description")}
       >
         <div className="text-sm text-mid-gray">
-          {t("settings.general.shortcut.loading")}
+          {t("settings.shortcuts.keys.loading")}
         </div>
       </SettingContainer>
     );
@@ -228,13 +222,11 @@ export const GlobalShortcutInput: React.FC<GlobalShortcutInputProps> = ({
   if (Object.keys(bindings).length === 0) {
     return (
       <SettingContainer
-        title={t("settings.general.shortcut.title")}
-        description={t("settings.general.shortcut.description")}
-        descriptionMode={descriptionMode}
-        grouped={grouped}
+        title={t("settings.shortcuts.keys.title")}
+        description={t("settings.shortcuts.keys.description")}
       >
         <div className="text-sm text-mid-gray">
-          {t("settings.general.shortcut.none")}
+          {t("settings.shortcuts.keys.none")}
         </div>
       </SettingContainer>
     );
@@ -244,13 +236,11 @@ export const GlobalShortcutInput: React.FC<GlobalShortcutInputProps> = ({
   if (!binding) {
     return (
       <SettingContainer
-        title={t("settings.general.shortcut.title")}
-        description={t("settings.general.shortcut.notFound")}
-        descriptionMode={descriptionMode}
-        grouped={grouped}
+        title={t("settings.shortcuts.keys.title")}
+        description={t("settings.shortcuts.keys.notFound")}
       >
         <div className="text-sm text-mid-gray">
-          {t("settings.general.shortcut.none")}
+          {t("settings.shortcuts.keys.none")}
         </div>
       </SettingContainer>
     );
@@ -258,11 +248,11 @@ export const GlobalShortcutInput: React.FC<GlobalShortcutInputProps> = ({
 
   // Get translated name and description for the binding
   const translatedName = t(
-    `settings.general.shortcut.bindings.${shortcutId}.name`,
+    `settings.shortcuts.keys.bindings.${shortcutId}.name`,
     binding.name,
   );
   const translatedDescription = t(
-    `settings.general.shortcut.bindings.${shortcutId}.description`,
+    `settings.shortcuts.keys.bindings.${shortcutId}.description`,
     binding.description,
   );
 
@@ -270,10 +260,7 @@ export const GlobalShortcutInput: React.FC<GlobalShortcutInputProps> = ({
     <SettingContainer
       title={translatedName}
       description={translatedDescription}
-      descriptionMode={descriptionMode}
-      grouped={grouped}
       disabled={disabled}
-      layout="horizontal"
     >
       <ShortcutKeys
         binding={binding.current_binding}

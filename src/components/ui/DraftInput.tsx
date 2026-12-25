@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Input } from "./Input";
-import { useSettingRow } from "./settingsRows";
+import { useSettingRow } from "./settingRow";
 
 interface DraftInputProps
   extends Omit<
@@ -40,7 +40,7 @@ export const DraftInput: React.FC<DraftInputProps> = ({
 
   return (
     <Input
-      aria-label={row?.label}
+      aria-label={row.label}
       autoComplete="off"
       spellCheck={false}
       {...props}

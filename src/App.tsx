@@ -21,8 +21,16 @@ import Onboarding, {
   type BanglaChoice,
 } from "./components/onboarding";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { Sidebar, SidebarSection, SECTIONS_CONFIG } from "./components/Sidebar";
-import { AboutSettings, ModelsSettings } from "./components/settings";
+import { isPage, Sidebar, type Page } from "./components/Sidebar";
+import {
+  AboutSettings,
+  BanglaSettings,
+  DebugSettings,
+  EnglishSettings,
+  GeneralSettings,
+  HomeSettings,
+  ShortcutsSettings,
+} from "./components/settings";
 import { WhatsNewGate } from "./components/whats-new";
 import { useSettings } from "./hooks/useSettings";
 import { useAutoSelectDownloadedModel } from "./hooks/useAutoSelectDownloadedModel";
@@ -30,30 +38,6 @@ import { useSettingsStore } from "./stores/settingsStore";
 import { commands, MAX_ENGLISH_MINUTES } from "@/bindings";
 
 type OnboardingStep = "accessibility" | "model" | "bangla" | "done";
-
-const renderSettingsContent = (
-  section: SidebarSection,
-  banglaRequests: number,
-  showCredits: boolean,
-  onShowCredits: () => void,
-) => {
-  if (section === "models") {
-    // A new key opens the section again when the page is already showing.
-    return (
-      <ModelsSettings
-        key={banglaRequests}
-        banglaOpen={banglaRequests > 0}
-        onShowCredits={onShowCredits}
-      />
-    );
-  }
-  if (section === "about") {
-    return <AboutSettings showCredits={showCredits} />;
-  }
-  const ActiveComponent =
-    SECTIONS_CONFIG[section]?.component || SECTIONS_CONFIG.general.component;
-  return <ActiveComponent />;
-};
 
 function App() {
   const { t } = useTranslation();
@@ -63,11 +47,7 @@ function App() {
   // Track if this is a returning user who just needs to grant permissions
   // (vs a new user who needs full onboarding including model selection)
   const [isReturningUser, setIsReturningUser] = useState(false);
-  const [currentSection, setCurrentSection] =
-    useState<SidebarSection>("general");
-  // How often the menu bar has asked for the Bangla setup since the user last
-  // chose a page. Above zero, Models opens with বাংলা expanded.
-  const [banglaRequests, setBanglaRequests] = useState(0);
+  const [openPage, setOpenPage] = useState<Page>("home");
   // About was opened from "Model credits", so it starts at the credits.
   const [showCredits, setShowCredits] = useState(false);
   const { settings, updateSetting } = useSettings();
@@ -151,16 +131,10 @@ function App() {
     };
   }, [t]);
 
-  // The tray's "Bangla setup needs attention" item sends "bangla". That setup
-  // lives inside the Models page.
+  // The tray's "Bangla setup needs attention" item opens the page to fix it.
   useEffect(() => {
     const unlisten = listen<string>("open-settings-section", (event) => {
-      if (event.payload === "bangla") {
-        setCurrentSection("models");
-        setBanglaRequests((count) => count + 1);
-      } else if (event.payload in SECTIONS_CONFIG) {
-        setCurrentSection(event.payload as SidebarSection);
-      }
+      if (isPage(event.payload)) setOpenPage(event.payload);
     });
     return () => {
       unlisten.then((fn) => fn());
@@ -199,7 +173,7 @@ function App() {
         "local_model_downloading",
       ].includes(error_type);
       const show = notReady ? toast.info : toast.error;
-      const service = t(`bangla.provider.${provider}`, {
+      const service = t(`common.services.${provider}`, {
         defaultValue: provider,
       });
       show(t(`${language}.errors.${notReady ? "notReadyTitle" : "title"}`), {
@@ -372,10 +346,7 @@ function App() {
 
   const handleBanglaChosen = (choice: BanglaChoice) => {
     // Online still needs a key, so go straight to where it is added.
-    if (choice === "online") {
-      setCurrentSection("models");
-      setBanglaRequests(1);
-    }
+    if (choice === "online") setOpenPage("bangla");
     setOnboardingStep("done");
   };
 
@@ -419,6 +390,25 @@ function App() {
   } else if (onboardingStep === "bangla") {
     content = <BanglaOnboarding onComplete={handleBanglaChosen} />;
   } else {
+    // Debug can be turned off while it is open.
+    const page =
+      openPage === "debug" && !settings?.debug_mode ? "home" : openPage;
+    const pages: Record<Page, ReactNode> = {
+      home: <HomeSettings onOpen={setOpenPage} />,
+      bangla: (
+        <BanglaSettings
+          onShowCredits={() => {
+            setOpenPage("about");
+            setShowCredits(true);
+          }}
+        />
+      ),
+      english: <EnglishSettings />,
+      shortcuts: <ShortcutsSettings />,
+      general: <GeneralSettings />,
+      about: <AboutSettings showCredits={showCredits} />,
+      debug: <DebugSettings />,
+    };
     content = (
       <div className="h-screen flex flex-col select-none cursor-default bg-background text-text">
         <ErrorBoundary context="What's New">
@@ -427,10 +417,9 @@ function App() {
         {/* Main content area that takes remaining space */}
         <div className="flex-1 flex overflow-hidden">
           <Sidebar
-            activeSection={currentSection}
-            onSectionChange={(section) => {
-              setCurrentSection(section);
-              setBanglaRequests(0);
+            page={page}
+            onOpen={(next) => {
+              setOpenPage(next);
               setShowCredits(false);
             }}
           />
@@ -438,21 +427,13 @@ function App() {
           <div className="flex-1 flex flex-col overflow-hidden bg-background">
             {/* Keyed, so every page opens at its top. */}
             <div
-              key={currentSection}
+              key={page}
               className="flex-1 overflow-y-auto [scrollbar-gutter:stable]"
             >
               <div className="flex flex-col items-center px-[clamp(1.25rem,4vw,2.5rem)] py-7 gap-5">
                 <AccessibilityPermissions />
                 <SecureInputWarning />
-                {renderSettingsContent(
-                  currentSection,
-                  banglaRequests,
-                  showCredits,
-                  () => {
-                    setCurrentSection("about");
-                    setShowCredits(true);
-                  },
-                )}
+                {pages[page]}
               </div>
             </div>
           </div>

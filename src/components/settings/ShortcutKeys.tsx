@@ -1,10 +1,9 @@
 import React, { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useOsType } from "../../hooks/useOsType";
-import { formatKeycaps, formatKeyCombination } from "../../lib/utils/keyboard";
+import { formatKeycaps } from "../../lib/utils/keyboard";
 import { Button } from "../ui/Button";
-import { ResetButton } from "../ui/ResetButton";
-import { useSettingRow } from "../ui/settingsRows";
+import { useSettingRow } from "../ui/settingRow";
 
 interface ShortcutKeysProps {
   binding: string;
@@ -47,67 +46,44 @@ export const ShortcutKeys: React.FC<ShortcutKeysProps> = ({
     }
   };
 
-  if (row) {
-    const keys = formatKeycaps(binding, osType);
-    return (
-      <div className="flex items-center gap-1">
-        {!recording && binding !== defaultBinding && (
-          <Button
-            variant="ghost"
-            size="row"
-            onClick={onReset}
-            disabled={resetDisabled}
-            aria-label={t("settings.general.shortcut.resetLabel", {
-              name: row.label,
-            })}
-          >
-            {t("settings.general.shortcut.reset")}
-          </Button>
-        )}
-        <button
-          type="button"
-          ref={recordingRef}
-          onClick={onRecord}
-          onKeyDown={handleKey}
-          onKeyUp={handleKey}
-          aria-label={
-            recording
-              ? undefined
-              : t("settings.general.shortcut.changeLabel", {
-                  name: row.label,
-                  keys,
-                })
-          }
-          className={`min-h-9 min-w-24 cursor-pointer rounded-lg border bg-control px-3.5 py-1 text-base font-semibold transition-colors ${
-            recording
-              ? "border-text"
-              : "border-transparent hover:bg-logo-primary/25"
-          }`}
-        >
-          {recordingText ?? keys}
-        </button>
-      </div>
-    );
-  }
-
+  const keys = formatKeycaps(binding, osType);
   return (
-    <div className="flex items-center space-x-1">
-      {recording ? (
-        <div
-          ref={recordingRef}
-          className="px-2 py-1 text-sm font-semibold border border-logo-primary bg-logo-primary/30 rounded-md"
+    <div className="flex items-center gap-1">
+      {!recording && binding !== defaultBinding && (
+        <Button
+          variant="ghost"
+          size="row"
+          onClick={onReset}
+          disabled={resetDisabled}
+          aria-label={t("settings.shortcuts.keys.resetLabel", {
+            name: row.label,
+          })}
         >
-          {recordingText}
-        </div>
-      ) : (
-        <div
-          className="px-2 py-1 text-sm font-semibold bg-mid-gray/10 border border-mid-gray/80 hover:bg-logo-primary/10 rounded-md cursor-pointer hover:border-logo-primary"
-          onClick={onRecord}
-        >
-          {formatKeyCombination(binding, osType)}
-        </div>
+          {t("settings.shortcuts.keys.reset")}
+        </Button>
       )}
-      <ResetButton onClick={onReset} disabled={resetDisabled} />
+      <button
+        type="button"
+        ref={recordingRef}
+        onClick={onRecord}
+        onKeyDown={handleKey}
+        onKeyUp={handleKey}
+        aria-label={
+          recording
+            ? undefined
+            : t("settings.shortcuts.keys.changeLabel", {
+                name: row.label,
+                keys,
+              })
+        }
+        className={`min-h-9 min-w-24 cursor-pointer rounded-lg border bg-control px-3.5 py-1 text-base font-semibold transition-colors ${
+          recording
+            ? "border-text"
+            : "border-transparent hover:bg-logo-primary/25"
+        }`}
+      >
+        {recordingText ?? keys}
+      </button>
     </div>
   );
 };

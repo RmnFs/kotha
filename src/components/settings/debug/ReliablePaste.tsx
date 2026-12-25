@@ -4,15 +4,7 @@ import { ToggleSwitch } from "../../ui/ToggleSwitch";
 import { useSettings } from "../../../hooks/useSettings";
 import { useOsType } from "../../../hooks/useOsType";
 
-interface ReliablePasteToggleProps {
-  descriptionMode?: "inline" | "tooltip";
-  grouped?: boolean;
-}
-
-export const ReliablePasteToggle: React.FC<ReliablePasteToggleProps> = ({
-  descriptionMode = "tooltip",
-  grouped = false,
-}) => {
+export const ReliablePasteToggle: React.FC = () => {
   const { t } = useTranslation();
   const { getSetting, updateSetting, isUpdating } = useSettings();
   const osType = useOsType();
@@ -29,8 +21,6 @@ export const ReliablePasteToggle: React.FC<ReliablePasteToggleProps> = ({
       isUpdating={isUpdating("reliable_paste")}
       label={t("settings.debug.reliablePaste.title")}
       description={t("settings.debug.reliablePaste.description")}
-      descriptionMode={descriptionMode}
-      grouped={grouped}
     />
   );
 };

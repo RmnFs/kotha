@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { commands } from "@/bindings";
 import type { DoubleTapFn as DoubleTapFnValue, FnKeyAction } from "@/bindings";
-import { SegmentedControl } from "../ui/SegmentedControl";
+import { Button } from "../ui/Button";
 import { SettingContainer } from "../ui/SettingContainer";
 import { ToggleSwitch } from "../ui/ToggleSwitch";
 import { useSettings } from "../../hooks/useSettings";
@@ -44,7 +44,7 @@ export const DoubleTapFn: React.FC = () => {
     try {
       const result = await commands.changeDoubleTapFnSetting(action);
       if (result.status === "error") {
-        toast.error(t("settings.general.doubleTapFn.saveError"), {
+        toast.error(t("settings.shortcuts.fn.saveError"), {
           description: result.error,
         });
       } else if (turningOn) {
@@ -56,43 +56,59 @@ export const DoubleTapFn: React.FC = () => {
     }
   };
 
+  const other: Record<TapOrder, TapOrder> = {
+    local_and_bangla: "bangla_and_local",
+    bangla_and_local: "local_and_bangla",
+  };
+  const names = [t("sidebar.english"), "বাংলা"];
+  if (selected === "bangla_and_local") names.reverse();
+
   return (
     <>
       <ToggleSwitch
         checked={enabled}
         onChange={(on) => void save(on ? rememberedOrder() : "off")}
         disabled={!supported || isSaving}
-        label={t("settings.general.doubleTapFn.label")}
-        description={
-          supported
-            ? t("settings.general.doubleTapFn.description")
-            : t("settings.general.doubleTapFn.requiresHandyKeys")
-        }
+        label={t("settings.shortcuts.fn.label")}
+        description={t(
+          `settings.shortcuts.fn.${supported ? "description" : "requiresHandyKeys"}`,
+        )}
       />
       {enabled && (
-        <SettingContainer
-          title={t("settings.general.doubleTapFn.order.title")}
-          description={t(
-            `settings.general.doubleTapFn.order.description.${selected}`,
-          )}
-        >
-          <SegmentedControl
-            label={t("settings.general.doubleTapFn.order.title")}
-            value={selected}
-            options={[
-              {
-                value: "local_and_bangla",
-                label: t("settings.general.languages.english"),
-              },
-              {
-                value: "bangla_and_local",
-                label: t("settings.general.languages.bangla"),
-              },
-            ]}
-            onChange={(value) => void save(value as TapOrder)}
-            disabled={isSaving}
-          />
-        </SettingContainer>
+        <>
+          {names.map((name, index) => (
+            <SettingContainer
+              key={name}
+              title={name}
+              description={t(`settings.shortcuts.fn.taps.${index + 2}`)}
+            >
+              <div aria-hidden="true" className="flex gap-1.5">
+                {Array.from({ length: index + 2 }, (_, tap) => (
+                  <kbd
+                    key={tap}
+                    className="flex h-8 min-w-8 items-center justify-center rounded-lg border border-border px-2 font-[inherit] text-sm font-semibold"
+                  >
+                    {t("settings.shortcuts.fn.key")}
+                  </kbd>
+                ))}
+              </div>
+            </SettingContainer>
+          ))}
+          <SettingContainer
+            title={t("settings.shortcuts.fn.swap.title")}
+            description={t("settings.shortcuts.fn.swap.description")}
+          >
+            <Button
+              variant="secondary"
+              size="row"
+              className="min-w-22"
+              disabled={isSaving}
+              onClick={() => void save(other[selected])}
+            >
+              {t("settings.shortcuts.fn.swap.button")}
+            </Button>
+          </SettingContainer>
+        </>
       )}
       <FnKeyPrompt
         action={promptAction}

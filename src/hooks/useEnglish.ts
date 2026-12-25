@@ -1,27 +1,50 @@
 import { useTranslation } from "react-i18next";
 import { useSettings } from "@/hooks/useSettings";
+import type { ServiceId } from "@/lib/constants/services";
+import { useEnglishDownloadId, useModelStore } from "@/stores/modelStore";
+
+/** What keeps English from working. */
+export type EnglishProblem = "downloading" | "missing" | "keyMissing";
 
 /**
- * Where English runs and, when that is online, which service hears it. The
- * local model is in `modelStore`.
+ * How the English shortcut works right now: where it runs, which model or
+ * service hears it, and what is missing.
  */
 export const useEnglish = () => {
   const { t } = useTranslation();
   const { settings } = useSettings();
+  const { models, currentModel, loading, downloadProgress } = useModelStore();
+  const downloadingId = useEnglishDownloadId();
 
-  const provider = settings?.english_stt_provider_id ?? "openai";
+  const online = settings?.english_engine === "online";
+  const activeModel = models.find((model) => model.id === currentModel);
+  const service = (settings?.english_stt_provider_id ?? "openai") as ServiceId;
   // One key per service, shared with Bangla. OpenAI's is stored with the
   // English letters keys.
   const key =
-    (provider === "openai"
+    (service === "openai"
       ? settings?.bangla_romanization_api_keys
-      : settings?.bangla_stt_api_keys)?.[provider] ?? "";
+      : settings?.bangla_stt_api_keys)?.[service] ?? "";
+  const keyMissing = !key.trim();
+
+  /** What is missing for English to run in one of the two places. */
+  const problemFor = (inOnline: boolean): EnglishProblem | null => {
+    if (inOnline) return keyMissing ? "keyMissing" : null;
+    // Nothing is known until the list has loaded.
+    if (activeModel || loading) return null;
+    return downloadingId ? "downloading" : "missing";
+  };
 
   return {
-    online: settings?.english_engine === "online",
-    provider,
-    service: t(`bangla.provider.${provider}`, { defaultValue: provider }),
-    key,
-    keyMissing: !key.trim(),
+    online,
+    problem: problemFor(online),
+    problemFor,
+    activeModel,
+    downloadPercentage: Math.round(
+      downloadingId ? (downloadProgress[downloadingId]?.percentage ?? 0) : 0,
+    ),
+    service,
+    serviceName: t(`common.services.${service}`, { defaultValue: service }),
+    keyMissing,
   };
 };

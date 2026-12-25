@@ -1,10 +1,9 @@
 import { useTranslation } from "react-i18next";
 import type { BanglaModelInfo } from "@/bindings";
+import type { Place } from "@/hooks/usePlace";
 import { useSettings } from "@/hooks/useSettings";
+import { LETTER_SERVICES, type ServiceId } from "@/lib/constants/services";
 import { useModelStore } from "@/stores/modelStore";
-
-/** Services that can write Bangla in English letters. */
-export const LETTER_SERVICES = ["openai", "gemini"];
 
 /** What keeps Bangla from working fully, most important first. */
 export type BanglaProblem =
@@ -43,55 +42,74 @@ export const useBangla = () => {
     (candidate) => candidate?.is_downloading,
   );
 
-  const sttProvider = settings?.bangla_stt_provider_id ?? "openai";
+  const sttProvider = (settings?.bangla_stt_provider_id ??
+    "openai") as ServiceId;
   // OpenAI has one key for both steps, stored with the English letters keys.
   const sttKey =
     (sttProvider === "openai"
       ? settings?.bangla_romanization_api_keys
       : settings?.bangla_stt_api_keys)?.[sttProvider] ?? "";
 
-  // Flex writes English letters by itself; everything else needs a service.
-  const usesLetterService =
-    letters && !(onDevice && localModel !== "sravaani") && engine !== "not_set";
-  const savedLetterProvider =
-    settings?.bangla_romanization_provider_id ?? "openai";
+  // Flex can write English letters by itself, unless the user prefers a
+  // service. Everything else needs one.
+  const flexWritesLetters =
+    localModel !== "sravaani" && !(settings?.bangla_letters_online ?? false);
   // An older version could save Groq, which no longer does this.
-  const letterProvider = LETTER_SERVICES.includes(savedLetterProvider)
-    ? savedLetterProvider
-    : null;
+  const letterProvider =
+    LETTER_SERVICES.find(
+      (id) => id === (settings?.bangla_romanization_provider_id ?? "openai"),
+    ) ?? null;
   const letterKey = letterProvider
     ? (settings?.bangla_romanization_api_keys?.[letterProvider] ?? "")
     : "";
 
-  let problem: BanglaProblem | null = null;
-  if (engine === "not_set") problem = "notSetUp";
-  else if (onDevice && !model?.is_downloaded)
-    problem = downloading ? "downloading" : "missing";
-  else if (!onDevice && !sttKey.trim()) problem = "sttKeyMissing";
-  else if (usesLetterService && !letterProvider) problem = "chooseService";
-  else if (usesLetterService && !letterKey.trim()) problem = "llmKeyMissing";
+  /** What Bangla needs to run in `place`, and what is missing there. */
+  const planFor = (place: Place) => {
+    const online = place === "online";
+    const usesLetterService = letters && (online || !flexWritesLetters);
+    const services = [
+      online && sttProvider,
+      usesLetterService && letterProvider,
+    ].filter((id): id is ServiceId => Boolean(id));
+
+    let problem: BanglaProblem | null = null;
+    if (!online && !model?.is_downloaded)
+      problem = downloading ? "downloading" : "missing";
+    else if (online && !sttKey.trim()) problem = "sttKeyMissing";
+    else if (usesLetterService && !letterProvider) problem = "chooseService";
+    else if (usesLetterService && !letterKey.trim()) problem = "llmKeyMissing";
+
+    return { usesLetterService, services: [...new Set(services)], problem };
+  };
+
+  const plan =
+    engine === "not_set"
+      ? {
+          usesLetterService: false,
+          services: [],
+          problem: "notSetUp" as BanglaProblem,
+        }
+      : planFor(engine);
 
   return {
+    ...plan,
+    planFor,
     engine,
     onDevice,
     localModel,
     pendingModel,
     letters,
+    flexWritesLetters,
     models,
     downloading,
     downloadPercentage: downloading ? Math.round(percentageOf(downloading)) : 0,
     percentageOf,
-    problem,
-    usesLetterService,
     sttProvider,
     sttKey,
-    sttService: t(`bangla.provider.${sttProvider}`, {
+    sttService: t(`common.services.${sttProvider}`, {
       defaultValue: sttProvider,
     }),
     letterProvider,
-    letterKey,
-    letterService: letterProvider
-      ? t(`bangla.romanization.provider.${letterProvider}`)
-      : "",
+    letterService: letterProvider ? t(`common.services.${letterProvider}`) : "",
   };
 };

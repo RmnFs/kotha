@@ -36,7 +36,7 @@ const BanglaOnboarding: React.FC<BanglaOnboardingProps> = ({ onComplete }) => {
       await Promise.all([refreshSettings(), loadModels()]);
       onComplete(choice);
     } catch (error) {
-      toast.error(t("bangla.errors.save"), { description: String(error) });
+      toast.error(t("errors.save"), { description: String(error) });
       setBusy(false);
     }
   };

@@ -25,9 +25,9 @@ export const FnKeyWarning: React.FC = () => {
     >
       <div className="min-w-60 flex-1 text-sm">
         <p className="text-base font-semibold">
-          {t(`settings.general.doubleTapFn.conflict.${action}`)}
+          {t(`settings.shortcuts.fn.conflict.${action}`)}
         </p>
-        <p>{t("settings.general.doubleTapFn.conflict.fix")}</p>
+        <p>{t("settings.shortcuts.fn.conflict.fix")}</p>
       </div>
       <Button
         variant="warning"
@@ -35,7 +35,7 @@ export const FnKeyWarning: React.FC = () => {
         className="shrink-0"
         onClick={() => void openSettings()}
       >
-        {t("settings.general.doubleTapFn.conflict.open")}
+        {t("settings.shortcuts.fn.conflict.open")}
       </Button>
     </div>
   );

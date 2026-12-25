@@ -11,13 +11,14 @@
   },
   "sidebar": {
     "label": "Settings",
+    "home": "Home",
+    "bangla": "বাংলা",
+    "english": "English",
+    "shortcuts": "Shortcuts",
     "general": "General",
-    "models": "Models",
-    "advanced": "Advanced",
-    "postProcessing": "Post Process",
-    "history": "History",
+    "about": "About",
     "debug": "Debug",
-    "about": "About"
+    "needsAttention": "Needs attention"
   },
   "onboarding": {
     "subtitle": "To get started, choose a transcription model",
@@ -122,7 +123,7 @@
     },
     "bangla": {
       "title": "Do you want to type in Bangla?",
-      "description": "You can change this later in Models.",
+      "description": "You can change this later on the বাংলা page.",
       "on_device": {
         "title": "On this device",
         "description": "{{size}}, no key. Downloads while you use English."
@@ -133,7 +134,7 @@
       },
       "not_now": {
         "title": "Not now",
-        "description": "Set it up later in Models."
+        "description": "Set it up later on the বাংলা page."
       }
     }
   },
@@ -161,56 +162,242 @@
     }
   },
   "settings": {
-    "general": {
-      "title": "General",
-      "shortcut": {
-        "title": "Kotha Shortcuts",
-        "description": "Configure keyboard shortcuts to trigger speech-to-text recording",
-        "loading": "Loading shortcuts...",
-        "none": "No shortcuts configured",
-        "notFound": "Shortcut not found",
-        "pressKeys": "Press keys…",
-        "bindings": {
-          "transcribe": {
-            "name": "English shortcut",
-            "description": "Click, then press the new keys."
-          },
-          "cancel": {
-            "name": "Cancel",
-            "description": "Stops recording without typing anything."
-          },
-          "transcribe_with_post_process": {
-            "name": "Post-Processing Hotkey",
-            "description": "Optional: A dedicated hotkey that always applies AI post-processing to your transcription."
-          },
-          "transcribe_bangla_romanized": {
-            "name": "Bangla shortcut",
-            "description": "Click, then press the new keys."
-          }
+    "status": {
+      "ready": "Ready",
+      "notSetUp": "Not set up yet",
+      "keyMissing": "{{service}} key missing",
+      "downloadNeeded": "Download needed",
+      "downloading": "Downloading, {{percentage}}%",
+      "chooseService": "Choose a service"
+    },
+    "place": {
+      "title": "Where it runs",
+      "onDevice": "On {{device}}",
+      "short": "This device",
+      "short_macos": "This Mac",
+      "online": "Online",
+      "private": "Private and free. Works without internet.",
+      "privateVoice": "Your voice stays here. English letters need internet.",
+      "needsKey_one": "Needs internet and your own key.",
+      "needsKey_other": "Needs internet and your own keys.",
+      "uses": "Uses {{services}}, paid by you.",
+      "downloaded": "Downloaded",
+      "download": "{{size}} download"
+    },
+    "privacy": {
+      "voiceStays": "Your voice stays on {{device}}.",
+      "voiceGoesTo": "Your voice goes to {{service}}.",
+      "onlyTextGoesTo": "Only the text goes to {{service}}.",
+      "thenTextGoesTo": "The text then goes to {{service}}."
+    },
+    "serviceKey": {
+      "title": "{{service}} key",
+      "placeholder": "Paste your key",
+      "get": "Get a key",
+      "check": "Check",
+      "checking": "Checking…",
+      "works": "Works",
+      "answer": {
+        "rejected": "{{service}} does not accept this key.",
+        "offline": "Couldn't reach {{service}}. Check your internet.",
+        "unclear": "{{service}} didn't say if this key works. Try a recording."
+      }
+    },
+    "home": {
+      "cards": {
+        "taps": {
+          "2": "Tap twice",
+          "3": "Tap three times"
         },
-        "errors": {
-          "restore": "Failed to restore original shortcut",
-          "set": "Failed to set shortcut: {{error}}",
-          "reset": "Failed to reset shortcut to original value"
+        "hold": "Hold while you talk",
+        "press": "Press to start and stop",
+        "orHold": "Or hold {{keys}}.",
+        "orPress": "Or press {{keys}}.",
+        "onDevice": "Runs on {{device}}.",
+        "online": "Runs online.",
+        "notSetUp": "Not set up yet.",
+        "missing": "Needs a download.",
+        "downloading": "Downloading, {{percentage}}%.",
+        "keyMissing": "{{service}} key missing.",
+        "change": "Change",
+        "changeLabel": "Change {{language}}"
+      },
+      "keep": {
+        "title": "Keep",
+        "description": "Older ones are deleted. Starred ones stay.",
+        "latest": "Latest {{count}}",
+        "days3": "3 days",
+        "weeks2": "2 weeks",
+        "months3": "3 months",
+        "never": "Everything",
+        "confirmTitle": "Delete older recordings?",
+        "confirm": "Recordings outside this choice are deleted now, and you can't get them back. Starred ones stay."
+      }
+    },
+    "bangla": {
+      "script": {
+        "title": "Write it in",
+        "letters": "English letters",
+        "script": "বাংলা script",
+        "example": {
+          "letters": "oi feature ta deploy kore dao",
+          "script": "ওই ফিচারটা ডিপ্লয় করে দাও"
+        }
+      },
+      "download": "Download Bangla",
+      "note": {
+        "notSetUp": "Choose one to start typing in Bangla.",
+        "keyMissing": "Bangla will not record until you add your {{service}} key.",
+        "keyMissingStillHere": "Until you add your {{service}} key, Bangla keeps running on {{device}}.",
+        "modelMissing": "Bangla starts working when the download is done. You can use English now.",
+        "modelMissingStillOnline": "Bangla keeps running online. It moves to {{device}} when the download is done.",
+        "chooseService": "You get বাংলা script until you choose a service.",
+        "lettersNeedKey": "You get বাংলা script until you add the key.",
+        "limit": "Each recording can be up to 2 minutes."
+      },
+      "key": {
+        "both": "Hears your Bangla and writes the English letters.",
+        "hears": "Hears your Bangla.",
+        "writes": "Writes the English letters."
+      },
+      "hearing": {
+        "title": "Hearing Bangla",
+        "service": "Service",
+        "description": "OpenAI hears words better. Deepgram is quicker."
+      },
+      "mode": {
+        "title": "Send your voice",
+        "description": "While you talk is quicker once you stop.",
+        "batch": "After you stop",
+        "streaming": "While you talk"
+      },
+      "letters": {
+        "title": "Writing English letters",
+        "by": "English letters written by",
+        "description": {
+          "flex": "Flex does this by itself. No key needed.",
+          "service": "If it fails, Kotha types বাংলা script instead.",
+          "retired": "Groq is no longer available for Bangla. Choose a service."
+        }
+      },
+      "models": {
+        "title": "Bangla model",
+        "credits": "Model credits",
+        "flex_small": {
+          "name": "Standard",
+          "description": "Flex small, {{size}}. Good for most people."
         },
-        "reset": "Reset",
-        "resetLabel": "Reset {{name}}",
-        "changeLabel": "Change {{name}}, now {{keys}}"
+        "flex_full": {
+          "name": "Larger",
+          "description": "Flex full, {{size}}. A bit more accurate."
+        },
+        "sravaani": {
+          "name": "Fastest",
+          "description": "SraVaani, {{size}}. May miss words.",
+          "letters": "English letters need a key."
+        }
       },
-      "language": {
-        "title": "Speech language",
-        "description": "If you speak another language this model knows.",
-        "auto": "Auto"
+      "deleteActiveConfirm": "Delete {{modelName}}? You are using it now, so Bangla will stop until you choose another model or go online.",
+      "downloadFailed": {
+        "title": "Bangla download stopped",
+        "interrupted": "Check your internet, then press Continue on the বাংলা page. What you have so far is kept.",
+        "no_space": "There is not enough free space on this device.",
+        "corrupt": "The file arrived damaged and was deleted. Please download it again."
+      }
+    },
+    "models": {
+      "inUse": "In use",
+      "use": "Use",
+      "download": "Download",
+      "starting": "Starting…",
+      "verifying": "Checking…",
+      "extracting": "Unpacking…",
+      "cancel": "Cancel",
+      "continue": "Continue",
+      "waiting": "{{percentage}}% · waiting for internet",
+      "progress": "{{percentage}}% · {{speed}} MB/s",
+      "deleteTitle": "Delete model",
+      "deleteConfirm": "Delete {{modelName}}? To use it again, you will have to put it back or download it.",
+      "partial": "{{percentage}}% downloaded."
+    },
+    "english": {
+      "service": {
+        "title": "Service",
+        "openai": "Your voice is sent after you stop.",
+        "deepgram": "Your voice is sent while you talk, so text comes sooner."
       },
-      "pushToTalk": {
-        "label": "Hold to talk",
-        "description": "For the two shortcuts above. When off, press once to start and again to stop."
+      "sharedKey": "The same key works for Bangla too.",
+      "note": {
+        "limit": "Each recording can be up to {{minutes}} minutes.",
+        "keyMissing": "English will not record until you add your {{service}} key.",
+        "keyMissingStillHere": "Until you add your {{service}} key, English keeps running on {{device}}.",
+        "modelMissing": "Choose what matters most below, then download it.",
+        "modelMissingStillOnline": "English keeps running online. It moves to {{device}} when a download is done."
       },
-      "doubleTapFn": {
-        "label": "Double tap fn to talk",
-        "description": "Tap once to stop. Turn this off in other dictation apps, or both will record.",
-        "requiresHandyKeys": "Needs Handy Keys. In Advanced, open More options, turn on Experimental features and choose it as the Shortcut system.",
-        "saveError": "Couldn't change double tap fn",
+      "styles": {
+        "title": "What matters most?",
+        "quick": {
+          "label": "Quick",
+          "text": "Small and fast. Good for most people."
+        },
+        "live": {
+          "label": "Live",
+          "text": "Shows your words while you talk."
+        },
+        "accurate": {
+          "label": "Most accurate",
+          "text": "Fewest mistakes, but slower."
+        },
+        "download": "Download {{style}}",
+        "keepsUsing": "Kotha keeps using {{style}} until this is done.",
+        "startsWhenDone": "English starts working when this is done.",
+        "other": "You are using {{model}}, chosen in Advanced."
+      },
+      "words": {
+        "title": "Your words",
+        "custom": "Names and special words",
+        "description": "Kotha spells these your way.",
+        "add": "Add a word",
+        "remove": "Remove {{word}}",
+        "tooLong": "This word is too long",
+        "fillers": "Leave out “um” and “uh”"
+      },
+      "languages": "Other languages",
+      "list": {
+        "group": "Models",
+        "title": "All English models",
+        "description": "{{count}} to choose from, by their real names.",
+        "show": "Show",
+        "hide": "Hide",
+        "find": "Find a model",
+        "findPlaceholder": "Type a name",
+        "noMatch": "No model has that name.",
+        "live": "Can show live words.",
+        "rescan": {
+          "title": "Models you added yourself",
+          "description": "Looks in the models folder and the Hugging Face cache.",
+          "button": "Look again"
+        }
+      },
+      "deleteActiveConfirm": "Delete {{modelName}}? You are using it now, so English dictation will stop until you choose another model."
+    },
+    "shortcuts": {
+      "fn": {
+        "title": "The fn key",
+        "key": "fn",
+        "label": "Tap fn to talk",
+        "description": "Tap once more to stop. Turn this off in other dictation apps, or both will record.",
+        "requiresHandyKeys": "Needs Handy Keys. Turn on the Debug page in About, then choose Handy Keys there as the shortcut system.",
+        "saveError": "Couldn't change the fn key setting",
+        "taps": {
+          "2": "Tap twice",
+          "3": "Tap three times"
+        },
+        "swap": {
+          "title": "Swap them",
+          "description": "Put the language you use most on two taps.",
+          "button": "Swap"
+        },
         "conflict": {
           "change_input_source": "Fn also switches your keyboard language",
           "show_emoji": "Fn also opens the emoji picker",
@@ -229,179 +416,96 @@
             "system_default": "If the emoji picker opens, your text will go into it."
           },
           "later": "Not now"
+        }
+      },
+      "keys": {
+        "description": "Configure keyboard shortcuts to trigger speech-to-text recording",
+        "loading": "Loading shortcuts...",
+        "none": "No shortcuts configured",
+        "notFound": "Shortcut not found",
+        "pressKeys": "Press keys…",
+        "errors": {
+          "restore": "Failed to restore original shortcut",
+          "set": "Failed to set shortcut: {{error}}",
+          "reset": "Failed to reset shortcut to original value"
         },
-        "order": {
-          "title": "Double tap types",
-          "description": {
-            "local_and_bangla": "Triple tap types Bangla.",
-            "bangla_and_local": "Triple tap types English."
+        "reset": "Reset",
+        "resetLabel": "Reset {{name}}",
+        "changeLabel": "Change {{name}}, now {{keys}}",
+        "title": "Keyboard shortcuts",
+        "bindings": {
+          "transcribe_bangla_romanized": {
+            "name": "বাংলা",
+            "description": "Click, then press the new keys."
+          },
+          "transcribe": {
+            "name": "English",
+            "description": "Click, then press the new keys."
+          },
+          "cancel": {
+            "name": "Cancel",
+            "description": "Stops recording without typing anything."
+          },
+          "transcribe_with_post_process": {
+            "name": "Clean-up shortcut",
+            "description": "Use it in place of your English shortcut."
           }
         }
       },
-      "groups": {
-        "shortcuts": "Shortcuts",
-        "bangla": "Bangla",
-        "appearance": "Appearance"
-      },
-      "languages": {
-        "english": "English",
-        "bangla": "Bangla"
-      },
-      "cards": {
-        "taps": {
-          "2": "Double tap",
-          "3": "Triple tap"
-        },
+      "mode": {
+        "title": "How they work",
         "hold": "Hold while you talk",
-        "press": "Press to start and stop",
-        "orHold": "Or hold {{keys}}.",
-        "orPress": "Or press {{keys}}.",
-        "bangla": {
-          "onDevice": "Works offline, on this device. Up to 2 minutes.",
-          "onDeviceThenService": "Runs on this device. English letters need internet. Up to 2 minutes.",
-          "online": "Needs internet. Up to 2 minutes.",
-          "downloading": "The model is still downloading: {{percentage}}%.",
-          "missing": "Download a model in Models first.",
-          "notSetUp": "Set it up in Models first."
-        },
-        "english": "Works offline, on this device. Up to {{minutes}} minutes.",
-        "englishOnline": "Needs internet. Up to {{minutes}} minutes.",
-        "englishDownloading": "The model is still downloading: {{percentage}}%.",
-        "englishNoModel": "Choose a model in Models first."
-      },
-      "banglaScript": {
-        "title": "Write Bangla in",
-        "options": {
-          "letters": "English letters",
-          "script": "বাংলা script"
-        },
-        "example": {
-          "letters": "Like this: oi feature ta deploy kore dao",
-          "script": "Like this: ওই ফিচারটা ডিপ্লয় করে দাও"
-        }
+        "press": "Press to start and stop"
       }
     },
-    "models": {
-      "title": "Models",
-      "ready": "Ready",
-      "keyMissing": "{{service}} key missing",
-      "english": {
-        "model": "Model",
-        "memory": "Memory",
-        "noModel": "No model chosen",
-        "find": "Find a model",
-        "findPlaceholder": "Type a name",
-        "noMatch": "No model has that name.",
-        "live": "Can show live words.",
-        "inUse": "In use",
-        "use": "Use",
-        "download": "Download",
-        "starting": "Starting…",
-        "verifying": "Checking…",
-        "extracting": "Unpacking…",
-        "cancel": "Cancel",
-        "continue": "Continue",
-        "waiting": "{{percentage}}% · waiting for internet",
-        "deleteTitle": "Delete model",
-        "deleteConfirm": "Delete {{modelName}}? To use it again, you will have to put it back or download it.",
-        "deleteActiveConfirm": "Delete {{modelName}}? You are using it now, so English dictation will stop until you choose another model.",
-        "all": {
-          "title": "All models",
-          "description": "More choices, bigger and smaller.",
-          "show": "Show all",
-          "hide": "Show fewer"
-        },
-        "rescan": {
-          "title": "Models you added yourself",
-          "description": "Looks again in the models folder and the Hugging Face cache.",
-          "button": "Look again"
-        },
-        "engine": {
-          "title": "Run English",
-          "on_device": "On this device",
-          "online": "Online",
-          "description": {
-            "on_device": "No internet and no key needed.",
-            "online": "Needs internet and your own key."
-          }
-        },
-        "hearing": "Hearing English",
-        "service": {
-          "title": "Service",
-          "openai": "Your voice is sent after you stop.",
-          "deepgram": "Your voice is sent while you talk, so text comes sooner."
-        },
-        "keyDescription": "One {{service}} key for English and Bangla.",
-        "footer": {
-          "onDevice": "Runs on this device. Your voice is not sent anywhere. Up to {{minutes}} minutes for each recording.",
-          "online": "Needs internet. Your voice goes to {{service}}. Up to {{minutes}} minutes for each recording.",
-          "keyMissing": "English will not record until you add your {{service}} key."
-        },
-        "missing": "Model missing",
-        "downloading": "Downloading {{percentage}}%",
-        "progress": "{{percentage}}% · {{speed}} MB/s"
+    "general": {
+      "groups": {
+        "typing": "Typing",
+        "app": "Kotha on {{device}}",
+        "sound": "Microphone and sounds",
+        "text": "How text is added",
+        "window": "Window and memory"
       },
-      "bangla": {
-        "engine": {
-          "title": "Run Bangla",
-          "description": {
-            "on_device": "No internet and no key needed.",
-            "on_device_letters": "Your voice stays here. With SraVaani, English letters need a key.",
-            "online": "Needs internet and your own key.",
-            "not_set": "Choose one to start typing in Bangla."
-          },
-          "on_device": "On this device",
-          "online": "Online",
-          "onlineUntilReady": "Bangla still runs online. It moves to this device when a model has downloaded.",
-          "readyToUse": "Bangla starts working when the download is ready."
-        },
-        "models": {
-          "flex_small": {
-            "name": "Flex small",
-            "description": "Recommended."
-          },
-          "flex_full": {
-            "name": "Flex full",
-            "description": "A bit more accurate."
-          },
-          "sravaani": {
-            "name": "SraVaani",
-            "description": "Fastest, but may miss words.",
-            "letters": "English letters need a key."
-          },
-          "partial": "{{percentage}}% downloaded."
-        },
-        "status": {
-          "notSetUp": "Not set up",
-          "missing": "Model missing",
-          "downloading": "Downloading {{percentage}}%"
-        },
-        "deleteActiveConfirm": "Delete {{modelName}}? You are using it now, so Bangla will stop until you choose another model or go online.",
-        "downloadFailed": {
-          "title": "Bangla download stopped",
-          "interrupted": "Check your internet, then press Continue in Models. What you have so far is kept.",
-          "no_space": "There is not enough free space on this device.",
-          "corrupt": "The file arrived damaged and was deleted. Please download it again."
-        },
-        "hearing": "Hearing Bangla",
-        "letters": "English letters",
-        "connection": "Connection",
-        "flexHint": "Add a key, or use Flex. It writes English letters without one.",
-        "retired": "Groq is no longer available for Bangla. Choose a service.",
-        "using": "{{first}}, then {{second}}",
-        "footer": {
-          "onDevice": "Runs on this device. Your voice is not sent anywhere. Up to 2 minutes for each recording.",
-          "onDeviceThenService": "Your voice stays on this device. Only the text goes to {{service}}. Up to 2 minutes for each recording.",
-          "notSetUp": "Bangla will not record until you choose where it runs.",
-          "missing": "Bangla will not record until a model has downloaded.",
-          "chooseService": "You will get বাংলা script until you choose a service.",
-          "ready": "Needs internet. Up to 2 minutes for each recording.",
-          "sttKeyMissing": "Bangla will not record until you add your {{service}} key.",
-          "llmKeyMissing": "You will get বাংলা script until you add your {{service}} key."
+      "afterText": {
+        "title": "After your text",
+        "description": "{{key}} also sends the message in most chat apps.",
+        "nothing": "Nothing",
+        "space": "Add a space",
+        "send": "Press {{key}}"
+      },
+      "sendKey": {
+        "title": "Send key",
+        "description": "For “After your text”.",
+        "keys": {
+          "enter": "Enter",
+          "enter_macos": "Return",
+          "cmd_enter": "Super+Enter",
+          "cmd_enter_macos": "⌘ Return",
+          "ctrl_enter": "Ctrl+Enter",
+          "ctrl_enter_macos": "⌃ Return"
         }
       },
-      "chooseService": "Choose a service",
-      "credits": "Model credits"
+      "bar": {
+        "title": "Recording bar",
+        "none": "Off",
+        "minimal": "Small",
+        "live": "Live",
+        "description": {
+          "live": "Live shows English words while you talk.",
+          "needsModel": "To see live words, also choose Live on the English page.",
+          "linux": "Live shows English words as you speak, if the model can. On Linux, Off is recommended."
+        }
+      },
+      "barPosition": {
+        "title": "Recording bar position",
+        "bottom": "Bottom",
+        "top": "Top"
+      },
+      "language": {
+        "title": "Language you speak",
+        "description": "If you speak another language this model knows.",
+        "auto": "Auto"
+      }
     },
     "sound": {
       "title": "Sound",
@@ -423,30 +527,31 @@
       },
       "outputDevice": {
         "title": "Speaker",
-        "description": "Where the sounds play.",
+        "description": "Where Kotha's sounds play.",
         "loading": "Loading..."
       },
-      "volume": {
-        "title": "Sound volume",
-        "description": "Only for Kotha's own sounds."
-      },
       "systemDefault": "System default",
-      "systemDefault_macos": "Mac default"
+      "systemDefault_macos": "Mac default",
+      "volume": "Sound volume",
+      "lidClosed": {
+        "title": "With the lid closed",
+        "description": "Which microphone to use.",
+        "same": "Same microphone"
+      },
+      "between": {
+        "title": "Microphone between recordings",
+        "description": "Keeping it on starts the next recording faster. Bluetooth sound may get worse.",
+        "off": "Turned off",
+        "seconds30": "On for 30 seconds",
+        "always": "Always on"
+      },
+      "style": {
+        "title": "Sound style",
+        "play": "Play the sounds",
+        "custom": "Custom"
+      }
     },
     "advanced": {
-      "groups": {
-        "app": "Kotha on this device",
-        "typing": "Typing",
-        "history": "History"
-      },
-      "experimentalToggle": {
-        "label": "Experimental features",
-        "description": "Still being worked on. May not be reliable."
-      },
-      "lazyStreamClose": {
-        "label": "Keep the microphone open",
-        "description": "For 30 seconds, so the next recording starts faster. Bluetooth sound may get worse."
-      },
       "acceleration": {
         "transcribe": {
           "title": "Run Whisper models on",
@@ -475,29 +580,9 @@
         "label_macos": "Show in menu bar",
         "description_macos": "When off, Kotha stays in the Dock."
       },
-      "overlay": {
-        "style": {
-          "title": "Recording bar",
-          "description": "Live shows English words as you speak, if the model can.",
-          "options": {
-            "none": "Off",
-            "minimal": "Small",
-            "live": "Live"
-          },
-          "description_linux": "Live shows English words as you speak, if the model can. On Linux, Off is recommended."
-        },
-        "position": {
-          "title": "Bar position",
-          "description": "Where it sits on your screen.",
-          "options": {
-            "bottom": "Bottom",
-            "top": "Top"
-          }
-        }
-      },
       "pasteMethod": {
         "title": "Add text by",
-        "description": "Without pasting, it is only saved in History.",
+        "description": "Without pasting, it is only saved on the Home page.",
         "options": {
           "clipboard": "Pasting (Ctrl+V)",
           "clipboardCtrlShiftV": "Pasting (Ctrl+Shift+V)",
@@ -520,22 +605,6 @@
         "title": "Keep new text on the clipboard",
         "description": "When off, what you copied before stays there."
       },
-      "autoSubmit": {
-        "title": "Send after typing",
-        "description": "Presses {{key}} for you, to send a chat message.",
-        "key": {
-          "title": "Send key",
-          "description": "Used by \"Send after typing\"."
-        },
-        "keys": {
-          "enter": "Enter",
-          "enter_macos": "Return",
-          "cmd_enter": "Super+Enter",
-          "cmd_enter_macos": "⌘ Return",
-          "ctrl_enter": "Ctrl+Enter",
-          "ctrl_enter_macos": "⌃ Return"
-        }
-      },
       "translateToEnglish": {
         "label": "Translate to English",
         "description": "Types English whichever of these you speak."
@@ -554,73 +623,13 @@
           "sec15": "After 15 seconds (Debug)"
         }
       },
-      "customWords": {
-        "title": "Custom words",
-        "description": "Names Kotha should spell your way in English.",
-        "placeholder": "Separate with commas",
-        "tooLong": "This word is too long"
-      },
       "voiceActivityDetection": {
-        "title": "Ignore silence",
+        "title": "Skip silence",
         "description": "Cuts the quiet parts from recordings."
       }
     },
-    "postProcessing": {
-      "hotkey": {
-        "title": "Hotkey"
-      },
-      "api": {
-        "title": "API (OpenAI Compatible)",
-        "provider": {
-          "title": "Provider",
-          "description": "Select an OpenAI-compatible provider."
-        },
-        "appleIntelligence": {
-          "unavailable": "Apple Intelligence is not available on this device. Requires an Apple Silicon Mac running macOS Tahoe (26.0) or later with Apple Intelligence enabled in System Settings."
-        },
-        "baseUrl": {
-          "title": "Base URL",
-          "description": "API base URL for the selected provider. Only the custom provider can be edited.",
-          "placeholder": "https://api.openai.com/v1"
-        },
-        "apiKey": {
-          "title": "API Key",
-          "description": "API key for the selected provider.",
-          "placeholder": "sk-..."
-        },
-        "model": {
-          "title": "Model",
-          "descriptionCustom": "Provide the model identifier expected by your custom endpoint.",
-          "descriptionDefault": "Choose a model exposed by the selected provider.",
-          "placeholderWithOptions": "Search or select a model",
-          "placeholderNoOptions": "Type a model name",
-          "refreshModels": "Refresh models"
-        }
-      },
-      "prompts": {
-        "title": "Prompt",
-        "selectedPrompt": {
-          "title": "Selected Prompt",
-          "description": "Select a template for refining transcriptions or create a new one. Use ${output} inside the prompt text to reference the captured transcript."
-        },
-        "noPrompts": "No prompts available",
-        "selectPrompt": "Select a prompt",
-        "createNew": "Create New Prompt",
-        "promptLabel": "Prompt Label",
-        "promptLabelPlaceholder": "Enter prompt name",
-        "promptInstructions": "Prompt Instructions",
-        "promptInstructionsPlaceholder": "Write the instructions to run after transcription. Example: Improve grammar and clarity for the following text: ${output}",
-        "promptTip": "Tip: Use <code>${output}</code> to insert the transcribed text in your prompt.",
-        "updatePrompt": "Update Prompt",
-        "deletePrompt": "Delete Prompt",
-        "createPrompt": "Create Prompt",
-        "cancel": "Cancel",
-        "selectToEdit": "Select a prompt above to view and edit its details.",
-        "createFirst": "Click 'Create New Prompt' above to create your first post-processing prompt."
-      }
-    },
     "history": {
-      "title": "History",
+      "title": "What you said",
       "loading": "Loading…",
       "empty": "Nothing here yet. What you say will show up here.",
       "today": "Today, {{time}}",
@@ -639,128 +648,16 @@
       "recordingsFolder": {
         "title": "Recordings folder",
         "description": "The audio files saved on this device."
-      }
-    },
-    "debug": {
-      "title": "Debug",
-      "logLevel": {
-        "title": "Log Level",
-        "description": "Set the verbosity of logging"
       },
-      "liveLogs": {
-        "title": "Live Logs",
-        "description": "Stream application logs in real time to diagnose issues without opening the log file. Only logs emitted while this panel is open are shown; respects the Log Level setting above.",
-        "live": "Live",
-        "paused": "Paused",
-        "pause": "Pause",
-        "resume": "Resume",
-        "copied": "Copied",
-        "lineCount": "{{count}} lines",
-        "empty": "Waiting for logs… Entries appear here as the app emits them."
-      },
-      "whatsNewPreview": {
-        "title": "Preview What's New",
-        "description": "Open the latest bundled release note without marking it as seen",
-        "button": "Preview",
-        "noNotes": "No bundled release notes found",
-        "error": "Failed to preview release notes"
-      },
-      "soundTheme": {
-        "label": "Sound Theme",
-        "description": "Choose a sound theme for recording start and stop feedback"
-      },
-      "wordCorrectionThreshold": {
-        "title": "Word Correction Threshold",
-        "description": "Sensitivity for custom word corrections"
-      },
-      "historyLimit": {
-        "title": "Entries to keep",
-        "description": "Older ones are deleted. Starred ones stay."
-      },
-      "recordingRetention": {
-        "title": "Delete old recordings",
-        "description": "Frees up space on this device.",
-        "never": "Never",
-        "preserveLimit": "Keep the latest {{count}} only",
-        "days3": "After 3 days",
-        "weeks2": "After 2 weeks",
-        "months3": "After 3 months",
-        "placeholder": "Choose"
-      },
-      "alwaysOnMicrophone": {
-        "label": "Always-On Microphone",
-        "description": "Keep microphone active for faster response"
-      },
-      "clamshellMicrophone": {
-        "title": "Clamshell Microphone",
-        "description": "Microphone to use when laptop lid is closed"
-      },
-      "postProcessingToggle": {
-        "label": "Clean up English with AI",
-        "description": "Adds a Post Process page to set it up."
-      },
-      "muteWhileRecording": {
-        "label": "Mute other audio",
-        "description": "Only while you are recording."
-      },
-      "appendTrailingSpace": {
-        "label": "Add a space at the end",
-        "description": "So you can keep talking."
-      },
-      "keyboardImplementation": {
-        "title": "Shortcut system",
-        "description": "How Kotha listens for your shortcuts.",
-        "bindingsReset": "Keyboard shortcuts were incompatible and reset to defaults",
-        "description_macos": "Double tap fn needs Handy Keys."
-      },
-      "paths": {
-        "appData": "App Data:",
-        "models": "Models:",
-        "settings": "Settings:"
-      },
-      "pasteDelay": {
-        "title": "Paste Delay (Before)",
-        "description": "Delay (in milliseconds) after copying text, before sending the paste keystroke. Increase if nothing gets pasted."
-      },
-      "pasteDelayAfter": {
-        "title": "Paste Delay (After)",
-        "description": "Delay (in milliseconds) after the paste keystroke, before restoring your previous clipboard. Increase if your old clipboard content is being pasted instead of the transcription."
-      },
-      "reliablePaste": {
-        "title": "Reliable Paste (Beta)",
-        "description": "Restore the clipboard only after the target app actually reads the transcription, instead of after a fixed delay. Intended to fix old clipboard content being pasted under system load. Requires a clipboard paste method; macOS and Windows only."
-      },
-      "recordingBuffer": {
-        "title": "Extra Recording Buffer",
-        "description": "Extra time (in milliseconds) to keep recording after you release the key, to capture trailing audio. 0 = no extra buffer."
-      },
-      "keyboardDiagnostic": {
-        "title": "Keyboard Diagnostic",
-        "description": "Checks whether keyboard events reach Kotha. Only event counts are recorded — never which keys you press.",
-        "run": "Run 10s diagnostic",
-        "running": "Listening… press your shortcut a few times (e.g. Option+Space)",
-        "secureInputLabel": "Secure Input",
-        "enabled": "enabled",
-        "disabled": "disabled",
-        "holder": "held by {{name}} (pid {{pid}})",
-        "holderUnknown": "no visible holder",
-        "keyDown": "Key down",
-        "keyUp": "Key up",
-        "flagsChanged": "Modifiers",
-        "mouse": "Mouse",
-        "verdictBlocked": "Secure Input is blocking key events — keyed shortcuts cannot work until it is resolved.",
-        "verdictSuspicious": "Modifier events arrived but no key events — something is suppressing keys even though Secure Input reports disabled. Please report this on GitHub.",
-        "verdictOk": "Key events are reaching Kotha normally.",
-        "verdictNoEvents": "No events captured — did you press any keys during the test?",
-        "failed": "Diagnostic failed: {{error}}"
-      }
+      "showMore": "Show more"
     },
     "about": {
       "groups": {
         "kotha": "Kotha",
         "privacy": "Your privacy",
         "files": "Files",
-        "credits": "Credits"
+        "credits": "Credits",
+        "debug": "Finding problems"
       },
       "version": {
         "title": "Version",
@@ -773,17 +670,6 @@
       "sourceCode": {
         "title": "Source code",
         "description": "On GitHub."
-      },
-      "privacy": {
-        "english": "Your voice stays on this device.",
-        "englishOnline": "Audio goes to {{service}}.",
-        "offline": "Offline",
-        "banglaOnDevice": "Your voice stays on this device.",
-        "banglaOnDeviceThenService": "Your voice stays on this device. The text goes to {{service}}.",
-        "bangla": "Audio goes to {{service}}, text to the service you choose.",
-        "banglaScript": "Audio goes to {{service}}.",
-        "banglaNotSetUp": "Not set up yet.",
-        "online": "Online"
       },
       "appDataDirectory": {
         "title": "App data folder",
@@ -810,6 +696,136 @@
           "title": "transcribe.cpp",
           "description": "Runs speech models on this device. Uses ggml by Georgi Gerganov and contributors."
         }
+      },
+      "debug": {
+        "label": "Debug page",
+        "description": "Adds a page with logs and tests. You can also press {{keys}}.",
+        "keys": "Ctrl+Shift+D",
+        "keys_macos": "⌘ ⇧ D"
+      }
+    },
+    "debug": {
+      "logLevel": {
+        "title": "Log detail",
+        "description": "How much Kotha writes to its log."
+      },
+      "liveLogs": {
+        "title": "Live log",
+        "description": "New lines appear here while this page is open.",
+        "live": "Live",
+        "paused": "Paused",
+        "pause": "Pause",
+        "resume": "Resume",
+        "copied": "Copied",
+        "lineCount": "{{count}} lines",
+        "empty": "Waiting for logs… Entries appear here as the app emits them."
+      },
+      "whatsNewPreview": {
+        "title": "Preview What's new",
+        "description": "Shows the notes of the latest version.",
+        "button": "Preview",
+        "noNotes": "No bundled release notes found",
+        "error": "Failed to preview release notes"
+      },
+      "wordCorrectionThreshold": {
+        "title": "Word matching",
+        "description": "How freely your special words replace others."
+      },
+      "muteWhileRecording": {
+        "label": "Mute other audio",
+        "description": "Only while you are recording."
+      },
+      "keyboardImplementation": {
+        "title": "Shortcut system",
+        "description": "How Kotha listens for your shortcuts.",
+        "bindingsReset": "Your shortcuts don't work with this system, so they went back to the defaults",
+        "description_macos": "Tapping fn needs Handy Keys."
+      },
+      "pasteDelay": {
+        "title": "Wait before pasting",
+        "description": "More if nothing gets pasted."
+      },
+      "pasteDelayAfter": {
+        "title": "Wait after pasting",
+        "description": "More if your old copied text gets pasted instead."
+      },
+      "reliablePaste": {
+        "title": "Reliable paste",
+        "description": "Beta. Waits until the other app has read the text."
+      },
+      "recordingBuffer": {
+        "title": "Keep recording after you stop",
+        "description": "Catches the end of the last word."
+      },
+      "keyboardDiagnostic": {
+        "title": "Keyboard test",
+        "description": "Checks for 10 seconds that keys reach Kotha. It only counts them, and never records which ones.",
+        "run": "Start",
+        "running": "Listening… press your shortcut a few times.",
+        "secureInputLabel": "Secure Input",
+        "enabled": "enabled",
+        "disabled": "disabled",
+        "holder": "held by {{name}} (pid {{pid}})",
+        "holderUnknown": "no visible holder",
+        "verdictBlocked": "Secure Input is blocking your keys, so shortcuts can't work until it ends.",
+        "verdictSuspicious": "Only modifier keys arrived. Something is blocking the others, but it isn't Secure Input. Please report this on GitHub.",
+        "verdictOk": "Your keys reach Kotha.",
+        "verdictNoEvents": "No keys arrived. Did you press any?",
+        "failed": "The test failed: {{error}}",
+        "counts": "Keys down {{down}}, keys up {{up}}, modifiers {{modifiers}}, mouse {{mouse}}"
+      },
+      "groups": {
+        "problem": "Find a problem",
+        "recording": "Pasting and recording",
+        "engine": "Engine"
+      },
+      "connection": {
+        "title": "Bangla connection",
+        "address": {
+          "title": "Deepgram address",
+          "description": "Also used for English."
+        },
+        "hearingModel": "{{service}} hearing model",
+        "lettersModel": "{{service}} English letters model",
+        "timeout": {
+          "title": "Time limit",
+          "description": "Seconds to wait for English letters, from 5 to 120."
+        },
+        "reset": {
+          "title": "Go back to the defaults",
+          "description": "Your keys stay.",
+          "button": "Reset",
+          "done": "Done"
+        }
+      },
+      "cleanUp": {
+        "title": "Clean up English with AI",
+        "toggle": {
+          "label": "Fix spelling and punctuation",
+          "description": "Sends the text to an AI service. It has its own shortcut, and needs a key, a model and instructions."
+        },
+        "service": {
+          "title": "Service",
+          "description": "Your text goes there. Your voice does not."
+        },
+        "appleUnavailable": "Apple Intelligence is not available. It needs a Mac with Apple silicon and macOS 26, with Apple Intelligence turned on in System Settings.",
+        "address": "Address",
+        "model": {
+          "title": "Model",
+          "description": "Choose one, or type its name.",
+          "placeholder": "Type a model name",
+          "refresh": "Load the list of models"
+        },
+        "prompts": {
+          "title": "Instructions",
+          "description": "What the AI should fix. You can save several.",
+          "choose": "Choose",
+          "edit": "Edit",
+          "new": "New",
+          "name": "Name",
+          "text": "Instructions",
+          "tip": "<code>${output}</code> is where your text goes."
+        }
       }
     }
   },
@@ -820,20 +836,19 @@
     },
     "errors": {
       "title": "English Transcription Failed",
-      "save": "Failed to save the English settings.",
-      "missing_configuration": "Add your {{service}} key in Models, under English.",
-      "unsupported_provider": "Choose a service in Models, under English.",
-      "invalid_configuration": "Check the Deepgram address in Models, under বাংলা.",
+      "missing_configuration": "Add your {{service}} key on the English page.",
+      "unsupported_provider": "Choose a service on the English page.",
+      "invalid_configuration": "Check the Deepgram address on the Debug page.",
       "invalid_configuration_openai": "OpenAI does not offer the model Kotha uses to your account.",
       "empty_audio": "No speech was recorded.",
       "audio_too_long": "Online English takes recordings of up to {{minutes}} minutes.",
-      "offline": "Could not reach {{service}}. The recording is in History, so you can try again.",
-      "timeout": "{{service}} took too long. The recording is in History, so you can try again.",
+      "offline": "Could not reach {{service}}. The recording is on the Home page, so you can try again.",
+      "timeout": "{{service}} took too long. The recording is on the Home page, so you can try again.",
       "authentication": "{{service}} rejected the API key.",
       "rate_limited": "{{service}} is rate limiting requests. Please try again shortly.",
       "rate_limited_openai": "OpenAI limit or credit reached. Check your OpenAI balance, or try again shortly.",
-      "provider": "{{service}} could not transcribe this recording. It is in History, so you can try again.",
-      "malformed_response": "{{service}} sent an answer Kotha could not read. The recording is in History, so you can try again.",
+      "provider": "{{service}} could not transcribe this recording. It is on the Home page, so you can try again.",
+      "malformed_response": "{{service}} sent an answer Kotha could not read. The recording is on the Home page, so you can try again.",
       "empty_transcript": "No speech was detected."
     }
   },
@@ -843,10 +858,9 @@
       "description": "Kotha stopped recording and is processing the captured audio."
     },
     "diagnostics": {
-      "title": "Last Bangla diagnostic",
-      "description": "Session-only, content-free timing details for the most recent Bangla operation.",
-      "empty": "Complete a Bangla recording to see transcription and Romanization timings.",
-      "clear": "Clear",
+      "title": "Last Bangla recording",
+      "description": "How long each step took. Kept until you close Kotha.",
+      "empty": "Record something in Bangla to see how long each step took.",
       "showDetails": "Show details",
       "hideDetails": "Hide details",
       "disabled": "Disabled",
@@ -909,24 +923,6 @@
       }
     },
     "romanization": {
-      "provider": {
-        "title": "Service",
-        "description": "Rewrites Bangla script in English letters.",
-        "gemini": "Gemini",
-        "openai": "OpenAI"
-      },
-      "apiKey": {
-        "title": "{{service}} key",
-        "description": "If this step fails, Kotha types Bangla script instead.",
-        "placeholder": "Paste your key"
-      },
-      "model": {
-        "title": "{{service}} model"
-      },
-      "timeout": {
-        "title": "Time limit",
-        "description": "Seconds to wait, from 5 to 120."
-      },
       "errors": {
         "title": "Bangla Romanization Failed",
         "missing_configuration": "Add an API key and model for the selected Romanization provider.",
@@ -944,16 +940,15 @@
         "provider": "Romanization failed. The Bangla transcription was pasted instead.",
         "malformed_response": "Romanization returned an unexpected response. The Bangla transcription was pasted instead.",
         "empty_result": "Romanization returned no text. The Bangla transcription was pasted instead.",
-        "service_retired": "Groq is no longer available for Bangla. Choose OpenAI or Gemini in Models, under বাংলা."
+        "service_retired": "Groq is no longer available for Bangla. Choose OpenAI or Gemini on the বাংলা page."
       }
     },
     "errors": {
       "title": "Bangla Transcription Failed",
-      "save": "Failed to save Bangla transcription settings.",
-      "missing_configuration": "Add your {{service}} key in Models, under বাংলা.",
+      "missing_configuration": "Add your {{service}} key on the বাংলা page.",
       "unsupported_provider": "The configured Bangla transcription provider is not available.",
-      "invalid_configuration": "Check the Bangla transcription endpoint configuration.",
-      "invalid_configuration_openai": "Check the OpenAI hearing model under Show connection details.",
+      "invalid_configuration": "Check the Deepgram address on the Debug page.",
+      "invalid_configuration_openai": "Check the OpenAI hearing model on the Debug page.",
       "empty_audio": "No speech audio was captured.",
       "audio_too_long": "The recording is too long for Bangla transcription.",
       "offline": "Could not reach the Bangla transcription service. Check your connection.",
@@ -965,40 +960,11 @@
       "malformed_response": "The Bangla transcription service returned an unexpected response.",
       "empty_transcript": "No Bangla speech was detected.",
       "notReadyTitle": "Bangla is not ready yet",
-      "not_set_up": "Choose where Bangla runs in Models, under বাংলা.",
-      "local_model_missing": "Download a Bangla model in Models, under বাংলা.",
+      "not_set_up": "Choose where Bangla runs on the বাংলা page.",
+      "local_model_missing": "Download a Bangla model on the বাংলা page.",
       "local_model_downloading": "The Bangla model is still downloading: {{percentage}}%.",
-      "local_model_load": "The Bangla model could not be opened. In Models, delete it and download it again.",
-      "local_engine": "The Bangla model stopped working on this recording. It is saved in History, so you can try again."
-    },
-    "provider": {
-      "title": "Service that hears Bangla",
-      "description": "Deepgram is quicker. OpenAI hears words better.",
-      "openai": "OpenAI",
-      "deepgram": "Deepgram",
-      "on_device": "On this device"
-    },
-    "apiKey": {
-      "title": "{{service}} key",
-      "description": "{{service}} turns your Bangla speech into text.",
-      "description_shared": "One key for both steps: hearing Bangla and writing English letters.",
-      "placeholder": "Paste your key"
-    },
-    "mode": {
-      "title": "Send audio",
-      "description": "While you talk is quicker once you stop.",
-      "batch": "After you stop",
-      "streaming": "While you talk"
-    },
-    "connectionDetails": {
-      "title": "Show connection details",
-      "description": "Services, models, address and time limit."
-    },
-    "endpoint": {
-      "title": "Deepgram address"
-    },
-    "model": {
-      "title": "{{service}} hearing model"
+      "local_model_load": "The Bangla model could not be opened. On the বাংলা page, open Advanced, delete it and download it again.",
+      "local_engine": "The Bangla model stopped working on this recording. It is saved on the Home page, so you can try again."
     }
   },
   "whatsNew": {
@@ -1012,14 +978,25 @@
     "copy": "Copy",
     "clear": "Clear",
     "noOptionsFound": "No options found",
-    "moreOptions": "More options",
     "view": "View",
     "audio": {
       "play": "Play",
       "pause": "Pause",
       "position": "Position"
     },
-    "search": "Search"
+    "search": "Search",
+    "advanced": "Advanced",
+    "save": "Save",
+    "cancel": "Cancel",
+    "and": " and ",
+    "resetLabel": "Reset {{name}}",
+    "thisDevice": "this device",
+    "thisDevice_macos": "this Mac",
+    "services": {
+      "openai": "OpenAI",
+      "deepgram": "Deepgram",
+      "gemini": "Gemini"
+    }
   },
   "accessibility": {
     "permissionsDescription": "Kotha needs accessibility permissions to type transcribed text.",
@@ -1042,7 +1019,8 @@
     "pasteFailedTitle": "Failed to Paste Text",
     "pasteFailed": "Text could not be pasted into the active application.",
     "transcriptionFailedTitle": "Transcription Failed",
-    "openFolder": "Couldn't open the folder"
+    "openFolder": "Couldn't open the folder",
+    "save": "Couldn't save this setting"
   },
   "theme": {
     "title": "Theme",
@@ -1080,8 +1058,8 @@
       "stt_openai_rate_limited": "OpenAI limit or credit reached",
       "stt_openai_provider_error": "OpenAI error · nothing pasted",
       "no_speech": "No speech recognized",
-      "bangla_not_set_up": "Set up Bangla in Models first",
-      "local_model_missing": "Download Bangla in Models first",
+      "bangla_not_set_up": "Set up Bangla in Kotha first",
+      "local_model_missing": "Download Bangla in Kotha first",
       "local_model_downloading": "Bangla is downloading · {{percentage}}%",
       "local_model_load": "Bangla model won't open",
       "local_engine": "Bangla failed · nothing pasted",

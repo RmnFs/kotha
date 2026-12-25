@@ -39,7 +39,7 @@ export const useOpenKeyboardSettings = () => {
   return useCallback(async () => {
     const result = await commands.openKeyboardSettings();
     if (result.status === "error") {
-      toast.error(t("settings.general.doubleTapFn.conflict.openError"), {
+      toast.error(t("settings.shortcuts.fn.conflict.openError"), {
         description: result.error,
       });
     }

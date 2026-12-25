@@ -4,31 +4,22 @@ import { ToggleSwitch } from "../ui/ToggleSwitch";
 import { useSettings } from "../../hooks/useSettings";
 import { useOsType } from "../../hooks/useOsType";
 
-interface AutostartToggleProps {
-  descriptionMode?: "inline" | "tooltip";
-  grouped?: boolean;
-}
+export const AutostartToggle: React.FC = React.memo(() => {
+  const { t } = useTranslation();
+  const osType = useOsType();
+  const { getSetting, updateSetting, isUpdating } = useSettings();
 
-export const AutostartToggle: React.FC<AutostartToggleProps> = React.memo(
-  ({ descriptionMode = "tooltip", grouped = false }) => {
-    const { t } = useTranslation();
-    const osType = useOsType();
-    const { getSetting, updateSetting, isUpdating } = useSettings();
+  const autostartEnabled = getSetting("autostart_enabled") ?? false;
 
-    const autostartEnabled = getSetting("autostart_enabled") ?? false;
-
-    return (
-      <ToggleSwitch
-        checked={autostartEnabled}
-        onChange={(enabled) => updateSetting("autostart_enabled", enabled)}
-        isUpdating={isUpdating("autostart_enabled")}
-        label={t("settings.advanced.autostart.label")}
-        description={t("settings.advanced.autostart.description", {
-          context: osType,
-        })}
-        descriptionMode={descriptionMode}
-        grouped={grouped}
-      />
-    );
-  },
-);
+  return (
+    <ToggleSwitch
+      checked={autostartEnabled}
+      onChange={(enabled) => updateSetting("autostart_enabled", enabled)}
+      isUpdating={isUpdating("autostart_enabled")}
+      label={t("settings.advanced.autostart.label")}
+      description={t("settings.advanced.autostart.description", {
+        context: osType,
+      })}
+    />
+  );
+});

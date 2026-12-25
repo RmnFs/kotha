@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands, type KeyboardDiagnosticReport } from "@/bindings";
 import { useOsType } from "../../../hooks/useOsType";
+import { Button } from "../../ui/Button";
+import { SettingContainer } from "../../ui/SettingContainer";
 
 /**
  * Count-only keyboard capture test (macOS).
@@ -67,54 +69,51 @@ export const KeyboardDiagnostic: React.FC = () => {
             pid: r.culprit_pid,
           })
         : t("settings.debug.keyboardDiagnostic.holderUnknown");
-    return `${state} — ${holder}`;
+    return `${state}, ${holder}`;
   };
 
   return (
-    <div className="p-4 space-y-2">
-      <div className="flex justify-between items-center gap-2">
-        <div>
-          <p className="text-sm font-medium">
-            {t("settings.debug.keyboardDiagnostic.title")}
-          </p>
-          <p className="text-xs text-mid-gray">
-            {t("settings.debug.keyboardDiagnostic.description")}
-          </p>
-        </div>
-        <button
-          onClick={runDiagnostic}
+    <>
+      <SettingContainer
+        title={t("settings.debug.keyboardDiagnostic.title")}
+        description={
+          running
+            ? t("settings.debug.keyboardDiagnostic.running")
+            : t("settings.debug.keyboardDiagnostic.description")
+        }
+      >
+        <Button
+          variant="secondary"
+          size="row"
+          className="min-w-22"
+          onClick={() => void runDiagnostic()}
           disabled={running}
-          className="px-2 py-1 text-sm font-semibold bg-mid-gray/10 border border-mid-gray/80 hover:bg-logo-primary/10 rounded cursor-pointer hover:border-logo-primary disabled:opacity-50 disabled:cursor-default whitespace-nowrap"
         >
           {t("settings.debug.keyboardDiagnostic.run")}
-        </button>
-      </div>
-      {running && (
-        <p className="text-sm animate-pulse">
-          {t("settings.debug.keyboardDiagnostic.running")}
-        </p>
-      )}
+        </Button>
+      </SettingContainer>
       {error !== null && (
-        <p className="text-sm text-error">
+        <p className="border-b border-border py-3 text-sm font-semibold text-error">
           {t("settings.debug.keyboardDiagnostic.failed", { error })}
         </p>
       )}
       {report !== null && (
-        <div className="text-sm font-mono space-y-1">
+        <div className="flex flex-col gap-1 border-b border-border py-3 text-sm">
+          <p className="font-semibold">{verdict(report)}</p>
           <p>
             {t("settings.debug.keyboardDiagnostic.secureInputLabel")}:{" "}
             {secureInputLine(report)}
           </p>
           <p>
-            {t("settings.debug.keyboardDiagnostic.keyDown")}: {report.key_down}{" "}
-            · {t("settings.debug.keyboardDiagnostic.keyUp")}: {report.key_up} ·{" "}
-            {t("settings.debug.keyboardDiagnostic.flagsChanged")}:{" "}
-            {report.flags_changed} ·{" "}
-            {t("settings.debug.keyboardDiagnostic.mouse")}: {report.mouse}
+            {t("settings.debug.keyboardDiagnostic.counts", {
+              down: report.key_down,
+              up: report.key_up,
+              modifiers: report.flags_changed,
+              mouse: report.mouse,
+            })}
           </p>
-          <p className="font-sans font-medium">{verdict(report)}</p>
         </div>
       )}
-    </div>
+    </>
   );
 };

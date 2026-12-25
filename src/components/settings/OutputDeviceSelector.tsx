@@ -7,68 +7,62 @@ import { useOsType } from "../../hooks/useOsType";
 import type { AudioDevice } from "@/bindings";
 
 interface OutputDeviceSelectorProps {
-  descriptionMode?: "inline" | "tooltip";
-  grouped?: boolean;
   disabled?: boolean;
 }
 
 export const OutputDeviceSelector: React.FC<OutputDeviceSelectorProps> =
-  React.memo(
-    ({ descriptionMode = "tooltip", grouped = false, disabled = false }) => {
-      const { t } = useTranslation();
-      const osType = useOsType();
-      const {
-        getSetting,
-        updateSetting,
-        isUpdating,
-        isLoading,
-        outputDevices,
-        refreshOutputDevices,
-      } = useSettings();
+  React.memo(({ disabled = false }) => {
+    const { t } = useTranslation();
+    const osType = useOsType();
+    const {
+      getSetting,
+      updateSetting,
+      isUpdating,
+      isLoading,
+      outputDevices,
+      refreshOutputDevices,
+    } = useSettings();
 
-      const selectedOutputDevice =
-        getSetting("selected_output_device") === "default"
-          ? "Default"
-          : getSetting("selected_output_device") || "Default";
+    const selectedOutputDevice =
+      getSetting("selected_output_device") === "default"
+        ? "Default"
+        : getSetting("selected_output_device") || "Default";
 
-      const handleOutputDeviceSelect = async (deviceName: string) => {
-        await updateSetting("selected_output_device", deviceName);
-      };
+    const handleOutputDeviceSelect = async (deviceName: string) => {
+      await updateSetting("selected_output_device", deviceName);
+    };
 
-      const outputDeviceOptions = outputDevices.map((device: AudioDevice) => ({
-        value: device.name,
-        label:
-          device.name === "Default"
-            ? t("settings.sound.systemDefault", { context: osType })
-            : device.name,
-      }));
+    const outputDeviceOptions = outputDevices.map((device: AudioDevice) => ({
+      value: device.name,
+      label:
+        device.name === "Default"
+          ? t("settings.sound.systemDefault", { context: osType })
+          : device.name,
+    }));
 
-      return (
-        <SettingContainer
-          title={t("settings.sound.outputDevice.title")}
-          description={t("settings.sound.outputDevice.description")}
-          descriptionMode={descriptionMode}
-          grouped={grouped}
-          disabled={disabled}
-        >
-          <Dropdown
-            options={outputDeviceOptions}
-            selectedValue={selectedOutputDevice}
-            onSelect={handleOutputDeviceSelect}
-            placeholder={
-              isLoading || outputDevices.length === 0
-                ? t("settings.sound.outputDevice.loading")
-                : selectedOutputDevice
-            }
-            disabled={
-              disabled ||
-              isUpdating("selected_output_device") ||
-              isLoading ||
-              outputDevices.length === 0
-            }
-            onRefresh={refreshOutputDevices}
-          />
-        </SettingContainer>
-      );
-    },
-  );
+    return (
+      <SettingContainer
+        title={t("settings.sound.outputDevice.title")}
+        description={t("settings.sound.outputDevice.description")}
+        disabled={disabled}
+      >
+        <Dropdown
+          options={outputDeviceOptions}
+          selectedValue={selectedOutputDevice}
+          onSelect={handleOutputDeviceSelect}
+          placeholder={
+            isLoading || outputDevices.length === 0
+              ? t("settings.sound.outputDevice.loading")
+              : selectedOutputDevice
+          }
+          disabled={
+            disabled ||
+            isUpdating("selected_output_device") ||
+            isLoading ||
+            outputDevices.length === 0
+          }
+          onRefresh={refreshOutputDevices}
+        />
+      </SettingContainer>
+    );
+  });

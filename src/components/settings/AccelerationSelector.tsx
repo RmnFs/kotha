@@ -17,11 +17,6 @@ const ORT_LABELS: Record<OrtAcceleratorSetting, string> = {
   rocm: "ROCm",
 };
 
-interface AccelerationSelectorProps {
-  descriptionMode?: "tooltip" | "inline";
-  grouped?: boolean;
-}
-
 /**
  * transcribe.cpp dropdown encodes accelerator + device in a single value:
  *   "auto"   → accelerator=auto,  gpu_device=-1
@@ -50,10 +45,7 @@ function decodeTranscribeValue(value: string): {
   return { accelerator: "auto", gpuDevice: -1 };
 }
 
-export const AccelerationSelector: FC<AccelerationSelectorProps> = ({
-  descriptionMode = "tooltip",
-  grouped = false,
-}) => {
+export const AccelerationSelector: FC = () => {
   const { t } = useTranslation();
   const { getSetting, updateSetting, isUpdating } = useSettings();
 
@@ -128,9 +120,6 @@ export const AccelerationSelector: FC<AccelerationSelectorProps> = ({
       <SettingContainer
         title={t("settings.advanced.acceleration.transcribe.title")}
         description={t("settings.advanced.acceleration.transcribe.description")}
-        descriptionMode={descriptionMode}
-        grouped={grouped}
-        layout="horizontal"
       >
         <Dropdown
           segmented={transcribeOptions.length <= 2}
@@ -147,9 +136,6 @@ export const AccelerationSelector: FC<AccelerationSelectorProps> = ({
         <SettingContainer
           title={t("settings.advanced.acceleration.ort.title")}
           description={t("settings.advanced.acceleration.ort.description")}
-          descriptionMode={descriptionMode}
-          grouped={grouped}
-          layout="horizontal"
         >
           <Dropdown
             segmented

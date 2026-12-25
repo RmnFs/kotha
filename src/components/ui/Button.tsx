@@ -45,7 +45,7 @@ export const Button: React.FC<ButtonProps> = ({
     sm: "rounded-xl px-2 py-1 text-xs",
     md: "rounded-xl px-4 py-[5px] text-sm",
     lg: "rounded-xl px-4 py-2 text-base",
-    // Matches the other controls in the row layout (see settingsRows.ts).
+    // Matches the other controls in a settings row.
     row: "min-h-9 rounded-lg px-3.5 py-1 text-sm",
   };
 

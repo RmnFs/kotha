@@ -12,8 +12,6 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { SECURE_INPUT_HELP_URL } from "../SecureInputWarning";
 
 interface HandyKeysShortcutInputProps {
-  descriptionMode?: "inline" | "tooltip";
-  grouped?: boolean;
   shortcutId: string;
   disabled?: boolean;
 }
@@ -26,8 +24,6 @@ interface HandyKeysEvent {
 }
 
 export const HandyKeysShortcutInput: React.FC<HandyKeysShortcutInputProps> = ({
-  descriptionMode = "tooltip",
-  grouped = false,
   shortcutId,
   disabled = false,
 }) => {
@@ -71,7 +67,7 @@ export const HandyKeysShortcutInput: React.FC<HandyKeysShortcutInputProps> = ({
         await updateBinding(shortcutId, originalBinding);
       } catch (error) {
         console.error("Failed to restore original binding:", error);
-        toast.error(t("settings.general.shortcut.errors.restore"));
+        toast.error(t("settings.shortcuts.keys.errors.restore"));
       }
     }
 
@@ -97,7 +93,7 @@ export const HandyKeysShortcutInput: React.FC<HandyKeysShortcutInputProps> = ({
         } catch (error) {
           console.error("Failed to change binding:", error);
           toast.error(
-            t("settings.general.shortcut.errors.set", {
+            t("settings.shortcuts.keys.errors.set", {
               error: String(error),
             }),
           );
@@ -108,7 +104,7 @@ export const HandyKeysShortcutInput: React.FC<HandyKeysShortcutInputProps> = ({
               await updateBinding(shortcutId, originalBinding);
             } catch (resetError) {
               console.error("Failed to reset binding:", resetError);
-              toast.error(t("settings.general.shortcut.errors.reset"));
+              toast.error(t("settings.shortcuts.keys.errors.reset"));
             }
           }
         }
@@ -229,7 +225,7 @@ export const HandyKeysShortcutInput: React.FC<HandyKeysShortcutInputProps> = ({
           });
         } else {
           toast.error(
-            t("settings.general.shortcut.errors.set", {
+            t("settings.shortcuts.keys.errors.set", {
               error: String(result.error),
             }),
           );
@@ -244,14 +240,14 @@ export const HandyKeysShortcutInput: React.FC<HandyKeysShortcutInputProps> = ({
     } catch (error) {
       console.error("Failed to start recording:", error);
       toast.error(
-        t("settings.general.shortcut.errors.set", { error: String(error) }),
+        t("settings.shortcuts.keys.errors.set", { error: String(error) }),
       );
     }
   };
 
   // Format the current shortcut keys being recorded
   const formatCurrentKeys = (): string => {
-    if (!currentKeys) return t("settings.general.shortcut.pressKeys");
+    if (!currentKeys) return t("settings.shortcuts.keys.pressKeys");
     return formatKeyCombination(currentKeys, osType);
   };
 
@@ -259,13 +255,11 @@ export const HandyKeysShortcutInput: React.FC<HandyKeysShortcutInputProps> = ({
   if (isLoading) {
     return (
       <SettingContainer
-        title={t("settings.general.shortcut.title")}
-        description={t("settings.general.shortcut.description")}
-        descriptionMode={descriptionMode}
-        grouped={grouped}
+        title={t("settings.shortcuts.keys.title")}
+        description={t("settings.shortcuts.keys.description")}
       >
         <div className="text-sm text-mid-gray">
-          {t("settings.general.shortcut.loading")}
+          {t("settings.shortcuts.keys.loading")}
         </div>
       </SettingContainer>
     );
@@ -275,13 +269,11 @@ export const HandyKeysShortcutInput: React.FC<HandyKeysShortcutInputProps> = ({
   if (Object.keys(bindings).length === 0) {
     return (
       <SettingContainer
-        title={t("settings.general.shortcut.title")}
-        description={t("settings.general.shortcut.description")}
-        descriptionMode={descriptionMode}
-        grouped={grouped}
+        title={t("settings.shortcuts.keys.title")}
+        description={t("settings.shortcuts.keys.description")}
       >
         <div className="text-sm text-mid-gray">
-          {t("settings.general.shortcut.none")}
+          {t("settings.shortcuts.keys.none")}
         </div>
       </SettingContainer>
     );
@@ -291,13 +283,11 @@ export const HandyKeysShortcutInput: React.FC<HandyKeysShortcutInputProps> = ({
   if (!binding) {
     return (
       <SettingContainer
-        title={t("settings.general.shortcut.title")}
-        description={t("settings.general.shortcut.notFound")}
-        descriptionMode={descriptionMode}
-        grouped={grouped}
+        title={t("settings.shortcuts.keys.title")}
+        description={t("settings.shortcuts.keys.notFound")}
       >
         <div className="text-sm text-mid-gray">
-          {t("settings.general.shortcut.none")}
+          {t("settings.shortcuts.keys.none")}
         </div>
       </SettingContainer>
     );
@@ -305,11 +295,11 @@ export const HandyKeysShortcutInput: React.FC<HandyKeysShortcutInputProps> = ({
 
   // Get translated name and description for the binding
   const translatedName = t(
-    `settings.general.shortcut.bindings.${shortcutId}.name`,
+    `settings.shortcuts.keys.bindings.${shortcutId}.name`,
     binding.name,
   );
   const translatedDescription = t(
-    `settings.general.shortcut.bindings.${shortcutId}.description`,
+    `settings.shortcuts.keys.bindings.${shortcutId}.description`,
     binding.description,
   );
 
@@ -317,10 +307,7 @@ export const HandyKeysShortcutInput: React.FC<HandyKeysShortcutInputProps> = ({
     <SettingContainer
       title={translatedName}
       description={translatedDescription}
-      descriptionMode={descriptionMode}
-      grouped={grouped}
       disabled={disabled}
-      layout="horizontal"
     >
       <ShortcutKeys
         binding={binding.current_binding}

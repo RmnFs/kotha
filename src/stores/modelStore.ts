@@ -369,7 +369,7 @@ export const useModelStore = create<ModelsStore>()(
             }),
           );
           if (reason) {
-            const key = "settings.models.bangla.downloadFailed";
+            const key = "settings.bangla.downloadFailed";
             toast.error(i18n.t(`${key}.title`), {
               description: i18n.t(`${key}.${reason}`),
             });
