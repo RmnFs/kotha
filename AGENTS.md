@@ -33,7 +33,7 @@ The main pipeline is audio → voice activity detection → transcription → op
 - Keep macOS, Windows, and Linux support.
 - The interface is English-only. User-facing React text still belongs in `src/i18n/locales/en/translation.json` and is accessed through i18next.
 - Interface language and speech-recognition language are separate concerns. Do not remove model-language or Bangla controls.
-- Standard transcription remains local. Bangla runs on this device or online, as the user chose in settings. Never send Bangla audio online because the on-device model is missing or failed.
+- English and Bangla each run on this device or online, as the user chose in settings. English is on this device unless the user changes it. Never send audio online because an on-device model is missing or failed.
 - Never log audio, transcript text, Romanized text, prompts, API keys, authorization headers, or raw provider responses in diagnostics.
 - Preserve raw Bangla paste fallback when Romanization fails.
 - Preserve the `rmn.kotha` application identifier unless a deliberate data migration is part of the change.

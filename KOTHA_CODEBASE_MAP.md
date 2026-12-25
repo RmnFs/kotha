@@ -15,7 +15,8 @@
 | Streaming mode         | Complete: optional Deepgram WebSocket transport with batch fallback  |
 | OpenAI transcription   | Complete: optional GPT-Transcribe, sent after stop (§5)              |
 | Diagnostic checkpoint  | Complete: session-only Debug Mode summary and detailed timing view   |
-| Recording safety limit | Complete: Bangla auto-finalizes after two wall-clock minutes         |
+| Recording safety limit | Complete: Bangla stops after 2 minutes, English after 5 (§3a)        |
+| English online         | Complete on `english-online`: Deepgram or OpenAI (§3a)               |
 | Visible outcomes       | Complete: failures shown on the pill and in the tray (§7)            |
 | Hands-free recording   | Complete: Fn double/triple tap on macOS (§4)                         |
 | Faster Romanization    | Complete: no LLM reasoning, prepared OpenAI connection (§6)          |
@@ -36,11 +37,13 @@ Kotha/
 │   ├── components/ui/SettingsPage.tsx           # row layout for settings pages (see §8)
 │   ├── components/settings/models/
 │   │   ├── ModelsSettings.tsx                   # Models page: English and বাংলা sections
-│   │   ├── EnglishSection.tsx                   # local models: use, download, delete, search
+│   │   ├── EnglishSection.tsx                   # On this device or Online; local models
+│   │   ├── EnglishService.tsx                   # online English: service and key
 │   │   ├── BanglaSection.tsx                    # On this device or Online, and the status line
 │   │   ├── BanglaModels.tsx                     # on-device models: download, use, delete, credits link
 │   │   └── BanglaServices.tsx                   # keys, services and connection details
 │   ├── components/onboarding/BanglaOnboarding.tsx   # "Do you want to type in Bangla?" in setup
+│   ├── hooks/useEnglish.ts                      # where English runs, its service and key
 │   ├── hooks/useBangla.ts                       # how Bangla works now and what it still needs
 │   ├── components/settings/general/RouteCards.tsx   # বাংলা and English cards on General
 │   ├── components/settings/general/BanglaScript.tsx # English letters or Bangla script
@@ -60,6 +63,8 @@ Kotha/
     │   ├── engine.rs                            # loads, runs and unloads the Bangla model
     │   ├── split.rs                             # quiet-point splitting and the silence check
     │   └── mod.rs                               # download, resume, switch, delete
+    ├── english_online.rs                        # English through Deepgram or OpenAI (§3a)
+    ├── speech_language.rs                       # English or Bangla, and the recording limit of each
     ├── bangla_notice.rs                         # outcome → overlay notice / tray warning table
     ├── bangla_transcription/
     │   ├── mod.rs                               # provider-neutral result/error/batch boundary
@@ -147,7 +152,7 @@ sequenceDiagram
 Important behavior:
 
 - Batch is the default: audio remains local while recording and upload begins only after stop.
-- Streaming exists only for Deepgram. `AppSettings::uses_bangla_streaming` decides it; with OpenAI the saved mode is kept but ignored.
+- Streaming exists only for Deepgram. `AppSettings::streams_audio` decides it; with OpenAI the saved mode is kept but ignored.
 - Streaming sends 16 kHz mono frames that pass the configured recorder/VAD policy while recording. The complete captured recording remains in memory until the route finishes so one recoverable WebSocket failure can fall back to batch.
 - The recorder still supplies mono 16 kHz `Vec<f32>` samples and shared VAD, sounds, tray state, overlay, push-to-talk/toggle, and Escape cancellation behavior.
 - WebSocket/PCM work runs off the capture worker behind a bounded queue. Batch STT and Romanization run in the async action task. Cancellation aborts the live connection, drops later stages, and generation checks prevent a late paste.
@@ -156,19 +161,47 @@ Important behavior:
 - Streaming collects provider final segments internally and emits no live partial text. Romanization is invoked once, only after one complete transcript has been validated.
 - A session-scoped wall-clock deadline asks `TranscriptionCoordinator` to stop Bangla capture after 120 seconds and runs the same finalization pipeline as a hotkey release. In push-to-talk mode, the coordinator suppresses repeat events for the limited binding until the physical key is released; a release already inside the grace window is recognized so it cannot leave the binding suppressed. Toggle mode and double-tap recordings need no release suppression. The atomic session claim also makes a racing/stale stop harmless. This limit does not affect local transcription shortcuts.
 
+## 3a. English: on this device or online
+
+`AppSettings::english_engine` is the only setting that decides whether English audio leaves the device: `on_device` (the default, also for older stores) or `online`. Both English shortcuts follow it. An older Kotha ignores the setting and drops it when it saves, so after using one, English is on this device again.
+
+`TranscribeAction` handles both. Only the step that turns audio into text differs, so saving, post-processing, pasting and cancelling are shared:
+
+| Step             | On this device              | Online                                                                     |
+| ---------------- | --------------------------- | -------------------------------------------------------------------------- |
+| Before recording | the model must be there     | `check_stt_setup`: a missing key is shown on the pill, nothing recorded    |
+| While recording  | the model loads, or streams | Deepgram gets the audio (`BanglaStreamingManager`); OpenAI gets nothing    |
+| After recording  | `TranscriptionManager`      | `english_online::finish_recording`                                         |
+| If it fails      | `transcription-error` toast | `english-transcription-error` toast and a pill notice (`bangla_notice.rs`) |
+
+- **Provider code is shared with Bangla** (§5). `RecordedAudio::language` or a `SpeechLanguage` argument selects the language hints, the provider and the model. The names still say Bangla.
+- **No streaming setting:** Deepgram always streams and OpenAI never does (`AppSettings::streams_audio`). A lost live connection sends the whole recording once; a rejected key does not.
+- **Keys and address are Bangla's:** `bangla_stt_api_key` for both services, and `bangla_stt_endpoint` for Deepgram. The models are fixed in `settings.rs::default_stt_model`; a model name changed for Bangla does not affect English.
+- **The choice is fixed when recording starts:** `EnglishRecordingStart::online` keeps the settings it started with. There is no fallback between this device and online.
+- **Text clean-up** (custom words, fillers, spacing) is the local one, through `clean_up_online_english`.
+- **No live words:** partial results are not shown, so the pill stays compact.
+- Choosing Online unloads the local model. Choosing a model in the menu bar moves English back to this device.
+- History's **Transcribe again** uses the choice made now (`retranscribe_english`). A recording over the limit can only be transcribed again on this device.
+
+### Recording limits
+
+`speech_language.rs` holds the limit of each language. To change English, edit `MAX_ENGLISH_MINUTES` and run the app once in debug mode, which writes it to `bindings.ts` for the interface; a test fails if that is forgotten. The automatic stop, the live connection, the size check and all wording follow it. It cannot go above 13 minutes, because OpenAI takes files up to 25 MB and the build checks that.
+
+`actions.rs::stop_at_deadline` sends the stop through the coordinator for both languages, and a session ID keeps an old timer from stopping a newer recording. Longer recordings get a longer request timeout (`RecordedAudio::request_timeout`).
+
 ## 4. Mode, shortcut, and action routing
 
 `src-tauri/src/transcription_mode.rs` is the source of truth for route identities:
 
-| Binding ID                     | `TranscriptionMode`       | Local inference       | Optional English post-processing |
+| Binding ID                     | `TranscriptionMode`       | English model         | Optional English post-processing |
 | ------------------------------ | ------------------------- | --------------------- | -------------------------------- |
-| `transcribe`                   | `Local`                   | yes                   | no                               |
-| `transcribe_with_post_process` | `LocalWithPostProcessing` | yes                   | yes                              |
+| `transcribe`                   | `Local`                   | unless online (§3a)   | no                               |
+| `transcribe_with_post_process` | `LocalWithPostProcessing` | unless online (§3a)   | yes                              |
 | `transcribe_bangla_romanized`  | `BanglaRomanization`      | own engine, if chosen | no                               |
 
 `settings.rs::get_default_settings` persists the Bangla binding. Defaults are Option+Shift+B on macOS and Ctrl+Shift+B on Windows/Linux. Existing stores receive a missing binding through normal settings default merging.
 
-`actions.rs::ACTION_MAP` assigns each binding a `TranscribeAction { mode }`. `ShortcutAction::start` and `ShortcutAction::stop` branch on `mode.uses_local_inference()`; the Bangla branch calls `start_bangla_recording` and `stop_bangla_recording`. `transcription_coordinator.rs` recognizes this binding through `transcription_mode::is_transcription_binding`, so it retains the existing one-operation invariant, PTT/toggle behavior, release grace, busy rejection, and finish notification. The two-minute deadline uses a dedicated coordinator command so the automatic transition to processing is serialized with real shortcut events.
+`actions.rs::ACTION_MAP` assigns each binding a `TranscribeAction { mode }`. `ShortcutAction::start` and `ShortcutAction::stop` branch on `mode.is_english()`; the Bangla branch calls `start_bangla_recording` and `stop_bangla_recording`. `transcription_coordinator.rs` recognizes this binding through `transcription_mode::is_transcription_binding`, so it retains the existing one-operation invariant, PTT/toggle behavior, release grace, busy rejection, and finish notification. The two-minute deadline uses a dedicated coordinator command so the automatic transition to processing is serialized with real shortcut events.
 
 Do not replace the local `TranscribeAction` path when changing Bangla behavior. Keep the mode branch isolated.
 
@@ -192,15 +225,15 @@ Escape is registered only while recording, so other apps keep it the rest of the
 
 `src-tauri/src/bangla_transcription/mod.rs` is the provider-neutral STT boundary.
 
-| Symbol                        | Responsibility                                                                                        |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `RecordedAudio`               | Validates non-empty recorder samples, records `16_000` Hz/mono format, and caps input at two minutes. |
-| `BanglaTranscript`            | Requires a non-empty, trimmed final Bangla transcript.                                                |
-| `CancellationContext`         | Shared pull-based cancellation closure used by both cloud stages.                                     |
-| `CloudTranscriptionError`     | Stable, content-free error categories for UI/logging.                                                 |
-| `BanglaTranscriptionProvider` | Adapter trait: accepts `RecordedAudio`, settings, cancellation; returns `BanglaTranscript`.           |
-| `transcribe_bangla`           | Dispatches the selected provider. On failure it tries no other provider and no local model.           |
-| `encode_wav`                  | In-memory 16 kHz mono 16-bit WAV, used by every batch adapter.                                        |
+| Symbol                        | Responsibility                                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `RecordedAudio`               | Validates non-empty recorder samples in `16_000` Hz mono, up to the limit of its language.                   |
+| `BanglaTranscript`            | Requires a non-empty, trimmed final Bangla transcript.                                                       |
+| `CancellationContext`         | Shared pull-based cancellation closure used by both cloud stages.                                            |
+| `CloudTranscriptionError`     | Stable, content-free error categories for UI/logging.                                                        |
+| `BanglaTranscriptionProvider` | Adapter trait: accepts `RecordedAudio`, settings, cancellation; returns `BanglaTranscript`.                  |
+| `transcribe_online`           | Dispatches the provider selected for the language. On failure it tries no other provider and no local model. |
+| `encode_wav`                  | In-memory 16 kHz mono 16-bit WAV, used by every batch adapter.                                               |
 
 The error categories are `missing_configuration`, `unsupported_provider`, `invalid_configuration`, `empty_audio`, `audio_too_long`, `offline`, `timeout`, `authentication`, `rate_limited`, `provider`, `malformed_response`, and `empty_transcript` (plus internal `cancelled`). Events and logs use only these codes—never a key, endpoint, audio, transcript, or response body.
 
@@ -229,7 +262,7 @@ bangla_stt_mode // Batch (default) or Streaming
 
 `src-tauri/src/bangla_transcription/openai.rs` implements `OpenAiTranscribeProvider`. Provider ID: `openai`.
 
-- **Request:** `POST https://api.openai.com/v1/audio/transcriptions`, `Authorization: Bearer <user key>`, and a hand-built multipart form: `model` (`bangla_stt_models["openai"]`, default `gpt-transcribe`), `languages[]` = `bn` and `en`, and the WAV as `file`. The reply's `text` must be non-blank.
+- **Request:** `POST https://api.openai.com/v1/audio/transcriptions`, `Authorization: Bearer <user key>`, and a hand-built multipart form: `model` (`bangla_stt_models["openai"]`, default `gpt-transcribe`), `languages[]` = `bn` and `en` (only `en` for English), and the WAV as `file`. The reply's `text` must be non-blank.
 - **The address is fixed.** `bangla_stt_endpoint` is Deepgram's and is never read here, because that would send an OpenAI key to another server. Redirects are not followed.
 - **One key for both steps.** The key is `bangla_romanization_api_keys["openai"]`. Read it with `AppSettings::bangla_stt_api_key` and save it with `set_bangla_stt_api_key`; `bangla_stt_api_keys` has no `openai` entry.
 - **Sent once,** with a 45-second limit and no retry, because every accepted request is billed.
@@ -251,7 +284,7 @@ bangla_stt_mode // Batch (default) or Streaming
 
 Credentials, invalid configuration, rate limits, and explicit cancellation are terminal. Connection, timeout, server, queue-overflow, malformed/empty response, and unsupported-WebSocket failures are recoverable and trigger at most one HTTP batch request. Streaming frame accounting clamps at two minutes without blocking the recorder or converting the normal deadline into a provider failure. A fallback never causes a second Romanization call.
 
-To add a different STT provider, add an adapter module implementing `BanglaTranscriptionProvider`, dispatch it in `transcribe_bangla`, extend allowed provider settings/defaults/UI metadata, and write a secrets-free mock-server contract test. Do not put provider HTTP code in `actions.rs`.
+To add a different STT provider, add an adapter module implementing `BanglaTranscriptionProvider`, dispatch it in `transcribe_online`, extend allowed provider settings/defaults/UI metadata, and write a secrets-free mock-server contract test. Do not put provider HTTP code in `actions.rs`.
 
 ## 5a. Bangla on this device
 
@@ -390,7 +423,7 @@ The timeout is user-configurable from 5 to 120 seconds, defaulting to 45. Models
 `actions.rs::start_bangla_recording` first checks the setup from settings alone, with no network request, so a wrong key is still found only after recording:
 
 - `bangla_route::ready_route` fails (Bangla not set up, or the on-device model missing or still downloading): nothing is recorded, and the pill says what to do or shows the download progress.
-- `check_bangla_stt_setup` fails (missing key or model, invalid endpoint, unknown provider): nothing is recorded. The normal STT error event and notice are shown, and the diagnostic outcome is `setup_incomplete`.
+- `check_stt_setup` fails (missing key or model, invalid endpoint, unknown provider): nothing is recorded. The normal STT error event and notice are shown, and the diagnostic outcome is `setup_incomplete`.
 - `check_romanization_setup` fails while Romanization is on: recording continues, the tray warning is raised, and `show_notice_then_recording_overlay` says "Will paste Bangla · …" for three seconds before the normal recording pill.
 
 `actions.rs::stop_bangla_recording` is entered by a hotkey release or the two-minute safety deadline. It first atomically consumes the matching `BanglaRecordingStart`, so only one racing stop source can affect UI state or start processing. A deadline stop skips the optional trailing recording buffer. Every stop trims the audio to the two-minute sample cap, because the recorder drain can add a few frames past it. It then owns this exact ordering:
@@ -477,6 +510,8 @@ When global Debug Mode is enabled, `BanglaDiagnosticCard.tsx` adds a **Last Bang
 The Rust setters are in `src-tauri/src/shortcut/mod.rs` and are registered in `src-tauri/src/lib.rs`:
 
 ```text
+change_english_engine_setting
+change_english_stt_provider_setting
 get_bangla_models
 download_bangla_model
 cancel_bangla_download
@@ -503,7 +538,7 @@ Changing any Rust command signature, settings field, or exposed type requires re
 
 | Area                  | Current contract                                                                                                                                                                                                                                                                                        |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cloud scope           | Only the Bangla binding makes cloud requests, and only when Bangla runs online or SraVaani needs English letters. Turning Romanization off online still uploads audio, but sends no transcript to an LLM.                                                                                               |
+| Cloud scope           | Audio leaves the device only for a language set to Online. SraVaani also sends its text for English letters. Turning Romanization off online still uploads audio, but sends no transcript to an LLM.                                                                                                    |
 | Local transcript logs | The log records only the length of a local transcript, in development and release builds.                                                                                                                                                                                                               |
 | Sensitive data        | No API key, audio, Bangla text, Romanized text, raw provider response, or configured endpoint is emitted in Bangla logs/events.                                                                                                                                                                         |
 | Debug telemetry       | Debug Mode retains only the latest typed snapshot in process memory. It permits provider/model/transport metadata, the content-free recording stop reason, stable outcomes/error/fallback codes, known request IDs, stage timings, and token counts. Disabling Debug Mode or pressing Clear removes it. |
@@ -535,7 +570,7 @@ Preserve the single result contract and the action-level fallback rule.
 
 ### Add or replace the transcription provider
 
-Implement `BanglaTranscriptionProvider` in `src-tauri/src/bangla_transcription/`, dispatch it in `transcribe_bangla`, then adapt the STT settings defaults/validation/UI. Keep encoding, auth, request construction, response parsing, and status mapping inside the adapter. Keep `actions.rs` provider-neutral.
+Implement `BanglaTranscriptionProvider` in `src-tauri/src/bangla_transcription/`, dispatch it in `transcribe_online`, then adapt the STT settings defaults/validation/UI. Keep encoding, auth, request construction, response parsing, and status mapping inside the adapter. Keep `actions.rs` provider-neutral.
 
 ### Change fallback, cancellation, paste, or phases
 
@@ -553,7 +588,9 @@ Start with `AudioRecordingManager::{try_start_recording, stop_recording, stop_re
 
 Relevant Rust tests live beside the code:
 
-- `bangla_transcription/mod.rs`: PCM WAV construction, empty transcript, two-minute cap, and the setup check for both providers and transports.
+- `english_online.rs`: a mock Deepgram for live English, one retry after a lost connection, none after a rejected key, and custom words.
+- `speech_language.rs`: the limits, and that the interface names the same one.
+- `bangla_transcription/mod.rs`: PCM WAV construction, empty transcript, the cap for each language, and the setup check for both providers and transports.
 - `bangla_route.rs`: which route each setting gives, that keys alone never turn anything online, and which routes need a service for English letters.
 - `bangla_local/`: pinned files, split points and the silence check, the settings each model needs, switching when a download is ready, and failure reasons.
 - `managers/model/download/tests.rs`: also reconnecting, giving up, and cancelling while waiting.

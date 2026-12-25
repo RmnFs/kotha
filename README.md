@@ -15,7 +15,7 @@ Kotha is derived from [Handy](https://github.com/cjpais/Handy) by CJ Pais and it
 
 Kotha keeps ordinary dictation quick and private while giving Bangla speakers a separate path designed for readable Latin-script output:
 
-- **Local-first dictation:** supported local models transcribe ordinary recordings on the device.
+- **Local-first dictation:** supported local models transcribe ordinary recordings on the device. English can also run online with your own OpenAI or Deepgram key, if you choose that.
 - **Bangla, on this device or online:** a downloaded model writes Bangla speech in বাংলা script or English letters without the internet. Or OpenAI or Deepgram transcribes it, and OpenAI or Gemini can write it in English letters.
 - **Predictable fallback:** if Romanization fails after successful Bangla transcription, Kotha pastes the original Bangla text instead of losing the result.
 - **Works where you type:** configurable global shortcuts, clipboard handling, direct typing, and auto-submit integrate with other desktop applications.
@@ -43,9 +43,12 @@ Kotha has three explicit recording routes. The shortcut pressed at the start of 
 flowchart LR
     A[Global shortcut] --> B[16 kHz audio capture]
     B --> C{Selected route}
-    C -->|Local| D[Local speech model]
-    C -->|Local + post-processing| D
+    C -->|English| M{Where English runs}
+    C -->|English + post-processing| M
+    M -->|On this device| D[Local speech model]
+    M -->|Online| N[OpenAI or Deepgram]
     D --> E[Optional text cleanup]
+    N --> E
     E --> F[Clipboard or direct typing]
     C -->|Bangla| K{Where Bangla runs}
     K -->|On this device| L[Flex or SraVaani]
@@ -60,7 +63,11 @@ flowchart LR
     J --> F
 ```
 
-### Local transcription
+### English transcription
+
+**Settings → Models → English** decides where English runs. It is on this device unless you change it, and Kotha never moves from one to the other by itself.
+
+**On this device:**
 
 1. Kotha records from the selected microphone and converts audio to 16 kHz mono.
 2. Voice activity detection can filter silence before inference.
@@ -68,7 +75,15 @@ flowchart LR
 4. Optional cleanup applies language-aware filler removal and custom-word correction.
 5. Kotha records the local result in history and sends it to the configured paste path.
 
-The post-processing shortcut follows the same local route, then sends the transcript to the configured post-processing provider before paste.
+**Online**, with your own key:
+
+- **Deepgram** hears the audio while you talk. If the connection is lost, the whole recording is sent once after you stop.
+- **OpenAI** gets the audio after you stop.
+- The same text cleanup, history and paste steps follow. If it fails, the recording is kept in **History** and **Transcribe again** tries once more.
+
+The post-processing shortcut follows the same route, then sends the transcript to the configured post-processing provider before paste.
+
+English recordings stop automatically after five minutes, wherever they run.
 
 ### Bangla transcription and Romanization
 
@@ -102,12 +117,14 @@ Kotha does not treat every route as offline. Network use depends on the feature 
 | Feature                        | Data leaving the computer                         | Destination                                |
 | ------------------------------ | ------------------------------------------------- | ------------------------------------------ |
 | Local transcription            | None during transcription                         | —                                          |
+| English online, Deepgram       | Filtered audio while recording, or once after it  | Configured Deepgram endpoint               |
+| English online, OpenAI         | Completed audio after recording stops             | OpenAI                                     |
 | Bangla on this device          | None; with SraVaani and English letters, the text | Selected OpenAI or Gemini endpoint         |
 | Model download                 | Model download request                            | Handy model infrastructure or Hugging Face |
 | Bangla batch transcription     | Completed audio after recording stops             | Configured Deepgram endpoint, or OpenAI    |
 | Bangla streaming transcription | Filtered audio frames while recording             | Configured Deepgram endpoint               |
 | Bangla Romanization            | Verified Bangla transcript                        | Selected OpenAI or Gemini endpoint         |
-| Optional post-processing       | Local transcription text and selected prompt      | Selected post-processing provider          |
+| Optional post-processing       | English transcription text and selected prompt    | Selected post-processing provider          |
 
 With OpenAI and `gpt-6-luna` or `gpt-5.6-luna`, Kotha connects to OpenAI when a Bangla recording starts and sends only its fixed instructions. Your words follow after transcription.
 

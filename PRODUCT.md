@@ -16,7 +16,7 @@ Kotha is a cross-platform desktop speech-to-text utility. A user presses a globa
 
 ## Positioning
 
-Kotha combines the existing local transcription workflow with a dedicated Bangla route. Bangla runs on this device with a downloaded model, or online with OpenAI or Deepgram. Flex writes both scripts by itself; otherwise OpenAI or Gemini writes the English letters, with raw Bangla used as the defined fallback when that fails.
+Kotha combines the existing local transcription workflow with a dedicated Bangla route. English runs on this device, or online with OpenAI or Deepgram if the user chooses that. Bangla runs on this device with a downloaded model, or online with OpenAI or Deepgram. Flex writes both scripts by itself; otherwise OpenAI or Gemini writes the English letters, with raw Bangla used as the defined fallback when that fails.
 
 ## Operating Context
 
