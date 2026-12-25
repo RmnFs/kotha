@@ -147,6 +147,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 - `checks.yml` validates frontend build/lint/formatting and Rust tests. It runs only when started by hand.
 - `build.yml` is the reusable macOS, Windows, and Linux packaging workflow.
+- `build-windows.yml` makes only the Windows installer, to try it out. Start it by hand; the installer is at the bottom of the finished run, under **Artifacts**. Nothing is released.
 - `release.yml` is manually triggered and creates a draft GitHub Release with platform bundles.
 
 Automatic in-app updates and updater artifacts are disabled until a Kotha updater signing key is configured. Apple notarization and Windows code signing also require credentials owned by the Kotha maintainer.

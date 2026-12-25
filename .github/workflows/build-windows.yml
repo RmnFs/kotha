@@ -1,0 +1,17 @@
+name: "Build Windows"
+
+# Makes a Windows installer to try out. Runs only when started by hand and
+# publishes nothing: the installer is attached to the finished run. Use
+# release.yml for a real release.
+on: workflow_dispatch
+
+jobs:
+  build:
+    permissions:
+      contents: write # build.yml asks for it, although nothing is released here
+    uses: ./.github/workflows/build.yml
+    with:
+      platform: "windows-latest"
+      target: "x86_64-pc-windows-msvc"
+      asset-prefix: "kotha"
+      upload-artifacts: true
