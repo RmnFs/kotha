@@ -1,6 +1,6 @@
 [package]
 name = "kotha"
-version = "0.9.5"
+version = "1.0.0"
 description = "Kotha speech-to-text and Bangla Romanization"
 authors = ["RmnFs"]
 edition = "2021"

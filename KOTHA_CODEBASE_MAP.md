@@ -6,7 +6,7 @@
 
 | Item                   | Value                                                                |
 | ---------------------- | -------------------------------------------------------------------- |
-| Package version        | `0.9.5`                                                              |
+| Package version        | `1.0.0`                                                              |
 | Bangla shortcut        | `transcribe_bangla_romanized`                                        |
 | Checkpoint 1           | Complete: distinct persisted Bangla shortcut and mode routing        |
 | Checkpoint 2           | Complete: local capture followed by Deepgram Nova-3 batch Bangla STT |
