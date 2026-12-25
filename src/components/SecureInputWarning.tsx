@@ -7,7 +7,7 @@ import { commands, type SecureInputStatus } from "@/bindings";
 
 // Detailed remediation steps live in the docs rather than in the banner
 export const SECURE_INPUT_HELP_URL =
-  "https://github.com/RmnFs/kotha#macos-secure-input";
+  "https://github.com/RmnFs/kotha/blob/main/HELP.md#macos-secure-input";
 
 /**
  * Compact warning banner shown while macOS Secure Input is stuck on.
