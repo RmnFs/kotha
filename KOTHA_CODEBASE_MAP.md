@@ -11,12 +11,12 @@
 | Checkpoint 1           | Complete: distinct persisted Bangla shortcut and mode routing        |
 | Checkpoint 2           | Complete: local capture followed by Deepgram Nova-3 batch Bangla STT |
 | Checkpoint 3           | Complete: optional LLM Romanization through OpenAI or Gemini         |
-| Bangla on this device  | Complete on `bangla-local`: Flex small, Flex full and SraVaani (§5a) |
+| Bangla on this device  | Complete: Flex small, Flex full and SraVaani (§5a)                   |
 | Streaming mode         | Complete: optional Deepgram WebSocket transport with batch fallback  |
 | OpenAI transcription   | Complete: optional GPT-Transcribe, sent after stop (§5)              |
 | Diagnostic checkpoint  | Complete: session-only Debug Mode summary and detailed timing view   |
 | Recording safety limit | Complete: Bangla stops after 2 minutes, English after 5 (§3a)        |
-| English online         | Complete on `english-online`: Deepgram or OpenAI (§3a)               |
+| English online         | Complete: Deepgram or OpenAI (§3a)                                   |
 | Visible outcomes       | Complete: failures shown on the pill and in the tray (§7)            |
 | Hands-free recording   | Complete: Fn double/triple tap on macOS (§4)                         |
 | Faster Romanization    | Complete: no LLM reasoning, prepared OpenAI connection (§6)          |
@@ -175,7 +175,7 @@ Important behavior:
 | If it fails      | `transcription-error` toast | `english-transcription-error` toast and a pill notice (`bangla_notice.rs`) |
 
 - **Provider code is shared with Bangla** (§5). `RecordedAudio::language` or a `SpeechLanguage` argument selects the language hints, the provider and the model. The names still say Bangla.
-- **No streaming setting:** Deepgram always streams and OpenAI never does (`AppSettings::streams_audio`). A lost live connection sends the whole recording once; a rejected key does not.
+- **No streaming setting:** Deepgram always streams and OpenAI never does (`AppSettings::streams_audio`). A lost live connection sends the whole recording once; a rejected key, or a recording without words, does not.
 - **Keys and address are Bangla's:** `bangla_stt_api_key` for both services, and `bangla_stt_endpoint` for Deepgram. The models are fixed in `settings.rs::default_stt_model`; a model name changed for Bangla does not affect English.
 - **The choice is fixed when recording starts:** `EnglishRecordingStart::online` keeps the settings it started with. There is no fallback between this device and online.
 - **Text clean-up** (custom words, fillers, spacing) is the local one, through `clean_up_online_english`.
@@ -187,7 +187,7 @@ Important behavior:
 
 `speech_language.rs` holds the limit of each language. To change English, edit `MAX_ENGLISH_MINUTES` and run the app once in debug mode, which writes it to `bindings.ts` for the interface; a test fails if that is forgotten. The automatic stop, the live connection, the size check and all wording follow it. It cannot go above 13 minutes, because OpenAI takes files up to 25 MB and the build checks that.
 
-`actions.rs::stop_at_deadline` sends the stop through the coordinator for both languages, and a session ID keeps an old timer from stopping a newer recording. Longer recordings get a longer request timeout (`RecordedAudio::request_timeout`).
+`actions.rs::stop_at_deadline` sends the stop through the coordinator for both languages, and a session ID keeps an old timer from stopping a newer recording. Longer recordings get a longer request timeout (`RecordedAudio::request_timeout`): 15 seconds plus a quarter of the recording's length.
 
 ## 4. Mode, shortcut, and action routing
 
@@ -217,7 +217,7 @@ Because Kotha only observes Fn, macOS still runs its own "Press 🌐 key to" act
 
 ### Cancel (Escape) shortcut
 
-Escape is registered only while recording, so other apps keep it the rest of the time. `actions.rs` calls `shortcut/mod.rs::{register_cancel_shortcut, unregister_cancel_shortcut}` on start and stop. These only record the wanted state in `CANCEL_REQUESTED` and spawn `reconcile_cancel_shortcut`, which compares it with `CANCEL_REGISTERED` and applies the latest request under a lock. Do not go back to separate register and unregister tasks: after a very short recording they can run in the wrong order and leave Escape captured system-wide until Kotha quits. The cancel shortcut is disabled on Linux.
+Escape is registered while recording, and for Bangla and online English until the text is ready to paste, so slow work can be cancelled. For English on this device it is given back as soon as recording stops. Other apps have it the rest of the time. `actions.rs::CancelShortcutGuard` gives it back however the work ends; it must be dropped before `FinishGuard`, or it could take Escape from the next recording. `handler.rs` ignores Escape unless `can_cancel` or a recording is active. `actions.rs` calls `shortcut/mod.rs::{register_cancel_shortcut, unregister_cancel_shortcut}` on start and stop. These only record the wanted state in `CANCEL_REQUESTED` and spawn `reconcile_cancel_shortcut`, which compares it with `CANCEL_REGISTERED` and applies the latest request under a lock. Do not go back to separate register and unregister tasks: after a very short recording they can run in the wrong order and leave Escape captured system-wide until Kotha quits. The cancel shortcut is disabled on Linux.
 
 ## 5. Bangla transcription: Deepgram and OpenAI
 
@@ -243,10 +243,11 @@ The error categories are `missing_configuration`, `unsupported_provider`, `inval
 
 - Provider ID: `deepgram`.
 - Request: `POST /v1/listen`, `Authorization: Token <user key>`, `Content-Type: audio/wav`.
-- Query: configured model (default `nova-3`), `language=bn`, `smart_format=true`.
+- Query: configured model (default `nova-3`), `language=bn`, `smart_format=true`, `mip_opt_out=true`. The last one tells Deepgram not to keep the recording or train on it; live connections send it too. Other sites say it doubles the price, which Deepgram does not confirm.
+- Address: `parse_endpoint` accepts `https`, and `http` only for this computer. It is checked when the address is saved, before recording, and before every request. Redirects are not followed.
 - Audio: the WAV from `encode_wav`; the history WAV is written separately.
 - Response: `results.channels[0].alternatives[0].transcript` must be present and non-blank.
-- Network policy: 45-second connect/request timeout; request failures map to offline, timeout, or provider; 401/403 map to authentication and 429 to rate limit.
+- Network policy: 10 seconds to connect, and `RecordedAudio::request_timeout` for the whole request; request failures map to offline, timeout, or provider; 401/403 map to authentication and 429 to rate limit.
 
 Deepgram configuration is intentionally separate from `selected_model` and English post-processing:
 
@@ -265,7 +266,7 @@ bangla_stt_mode // Batch (default) or Streaming
 - **Request:** `POST https://api.openai.com/v1/audio/transcriptions`, `Authorization: Bearer <user key>`, and a hand-built multipart form: `model` (`bangla_stt_models["openai"]`, default `gpt-transcribe`), `languages[]` = `bn` and `en` (only `en` for English), and the WAV as `file`. The reply's `text` must be non-blank.
 - **The address is fixed.** `bangla_stt_endpoint` is Deepgram's and is never read here, because that would send an OpenAI key to another server. Redirects are not followed.
 - **One key for both steps.** The key is `bangla_romanization_api_keys["openai"]`. Read it with `AppSettings::bangla_stt_api_key` and save it with `set_bangla_stt_api_key`; `bangla_stt_api_keys` has no `openai` entry.
-- **Sent once,** with a 45-second limit and no retry, because every accepted request is billed.
+- **Sent once,** with the limit from `RecordedAudio::request_timeout` and no retry, because every accepted request is billed.
 - **Errors use the status only,** never the body: 401/403 authentication, 404 invalid configuration (the model), 413 audio too long, 429 rate limit (also sent when the account has no credit), anything else provider.
 - An older Kotha does not know the `openai` provider and has no way to change it, so select Deepgram before installing one.
 
@@ -275,14 +276,14 @@ bangla_stt_mode // Batch (default) or Streaming
 
 `deepgram_streaming.rs` owns the wire protocol:
 
-- `wss://.../v1/listen` with token authentication and `model`, `language=bn`, `smart_format=true`, `encoding=linear16`, `sample_rate=16000`, and `channels=1` query parameters;
+- `wss://.../v1/listen` with token authentication and `model`, `language=bn`, `smart_format=true`, `mip_opt_out=true`, `encoding=linear16`, `sample_rate=16000`, and `channels=1` query parameters;
 - signed 16-bit little-endian PCM binary frames;
 - content-free keep-alives every four seconds while recording;
 - `CloseStream` only after the recorder has drained its final resampled/VAD-filtered frame;
 - ordered, de-duplicated `is_final` result segments, completed by terminal metadata/server close;
-- 10-second connect and 20-second provider-finalization deadlines.
+- 5-second connect and 8-second provider-finalization deadlines. `streaming.rs` waits at most 12 seconds in all after the recording stops. An abort closes the connection at once, even while a send is stuck.
 
-Credentials, invalid configuration, rate limits, and explicit cancellation are terminal. Connection, timeout, server, queue-overflow, malformed/empty response, and unsupported-WebSocket failures are recoverable and trigger at most one HTTP batch request. Streaming frame accounting clamps at two minutes without blocking the recorder or converting the normal deadline into a provider failure. A fallback never causes a second Romanization call.
+Credentials, invalid configuration, rate limits, explicit cancellation, and a finished stream without words are terminal. Connection, timeout, server, queue-overflow, malformed response, a connection closed early without words, and unsupported-WebSocket failures are recoverable and trigger at most one HTTP batch request. Streaming frame accounting clamps at two minutes without blocking the recorder or converting the normal deadline into a provider failure. A fallback never causes a second Romanization call.
 
 To add a different STT provider, add an adapter module implementing `BanglaTranscriptionProvider`, dispatch it in `transcribe_online`, extend allowed provider settings/defaults/UI metadata, and write a secrets-free mock-server contract test. Do not put provider HTTP code in `actions.rs`.
 
@@ -459,7 +460,7 @@ Local and Bangla results share the same rules:
 
 `actions.rs::save_bangla_history` hands a finished recording to `HistoryManager::save_bangla_recording` on a blocking thread, so it never delays the paste. It runs after the last cancellation check; cancelled recordings are not kept.
 
-- **Text:** whatever is pasted, either the Romanized text or the plain Bangla fallback. A failed transcription is saved with empty text so it can be retried. "No speech" is not saved.
+- **Text:** whatever is pasted, either the Romanized text or the plain Bangla fallback. A failed transcription is saved with empty text so it can be retried. So is one where no words were heard, because the user may have said something that was missed.
 - **Audio:** a WAV named `kotha-bangla-<timestamp>.wav` in the same `recordings` folder. `HistoryEntry.is_bangla` is derived from that prefix instead of a database column, so older versions can still open the database. Keep the prefix stable.
 - **Retention:** Bangla and local entries share the same limit, age rules, and stars.
 - **Transcribe again:** `retry_history_entry_transcription` sends Bangla entries to `actions.rs::retranscribe_bangla` on the route chosen now, never to the English model. If Romanization fails, existing text is kept; an empty entry gets the plain Bangla.
@@ -588,16 +589,16 @@ Start with `AudioRecordingManager::{try_start_recording, stop_recording, stop_re
 
 Relevant Rust tests live beside the code:
 
-- `english_online.rs`: a mock Deepgram for live English, one retry after a lost connection, none after a rejected key, and custom words.
+- `english_online.rs`: a mock Deepgram for live English, the opt-out, one retry after a lost connection, none after a rejected key or without words, and custom words.
 - `speech_language.rs`: the limits, and that the interface names the same one.
-- `bangla_transcription/mod.rs`: PCM WAV construction, empty transcript, the cap for each language, and the setup check for both providers and transports.
+- `bangla_transcription/mod.rs`: PCM WAV construction, empty transcript, the cap for each language, which addresses are allowed, and the setup check for both providers and transports.
 - `bangla_route.rs`: which route each setting gives, that keys alone never turn anything online, and which routes need a service for English letters.
 - `bangla_local/`: pinned files, split points and the silence check, the settings each model needs, switching when a download is ready, and failure reasons.
 - `managers/model/download/tests.rs`: also reconnecting, giving up, and cancelling while waiting.
 - `managers/history.rs`: recognizing Bangla entries by file name.
 - `bangla_transcription/openai.rs`: mock servers checking the form, one request per failure, refused redirects, timeout, cancellation, and that the Deepgram key is never used.
-- `bangla_transcription/deepgram.rs`: query parameters, nested response validation, status mapping, and a mock server checking token authentication plus binary upload.
-- `bangla_transcription/deepgram_streaming.rs`: WebSocket URL/PCM encoding, final-segment ordering/de-duplication, recoverable empty results, mock-server auth/audio/finalization, and cancellation.
+- `bangla_transcription/deepgram.rs`: query parameters, nested response validation, status mapping, refused redirects, and a mock server checking token authentication plus binary upload.
+- `bangla_transcription/deepgram_streaming.rs`: WebSocket URL/PCM encoding, final-segment ordering/de-duplication, mock-server auth/audio/finalization, and cancellation, also of a stuck send.
 - `bangla_transcription/streaming.rs`: batch-mode absence and terminal missing-credential behavior.
 - `bangla_romanization.rs`: provider-scoped settings, shared-prompt validation/injection, that Groq asks for a new choice without a request, error mapping, JSON result validation, acceptance of residual Bangla characters, safe usage-metadata parsing, and rejection of invalid provider timing values.
 - `bangla_romanization/prepared.rs`: prompt first and only the text after, lost, slow, and silent connections, content-free server errors, closing on drop, changed settings, and which models are prepared.

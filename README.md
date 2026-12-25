@@ -126,6 +126,8 @@ Kotha does not treat every route as offline. Network use depends on the feature 
 | Bangla Romanization            | Verified Bangla transcript                        | Selected OpenAI or Gemini endpoint         |
 | Optional post-processing       | English transcription text and selected prompt    | Selected post-processing provider          |
 
+Kotha asks Deepgram not to keep your recordings or use them to improve its models (`mip_opt_out`). This may change Deepgram's price. A Deepgram address must start with `https://`, unless it is on your own computer.
+
 With OpenAI and `gpt-6-luna` or `gpt-5.6-luna`, Kotha connects to OpenAI when a Bangla recording starts and sends only its fixed instructions. Your words follow after transcription.
 
 Provider API keys are entered by the user and stored in Kotha's application settings. They are redacted from diagnostic formatting, but the current implementation does not use the operating system keychain. Do not share `settings_store.json` or unreviewed logs.
