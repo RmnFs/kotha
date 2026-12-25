@@ -65,7 +65,7 @@ flowchart LR
 
 ### English transcription
 
-**Settings → Models → English** decides where English runs. It is on this device unless you change it, and Kotha never moves from one to the other by itself.
+The **English** page decides where English runs. It is on this device unless you change it, and Kotha never moves from one to the other by itself.
 
 **On this device:**
 
@@ -79,7 +79,7 @@ flowchart LR
 
 - **Deepgram** hears the audio while you talk. If the connection is lost, the whole recording is sent once after you stop.
 - **OpenAI** gets the audio after you stop.
-- The same text cleanup, history and paste steps follow. If it fails, the recording is kept in **History** and **Transcribe again** tries once more.
+- The same text cleanup, history and paste steps follow. If it fails, the recording is kept on the **Home** page and **Transcribe again** tries once more.
 
 The post-processing shortcut follows the same route, then sends the transcript to the configured post-processing provider before paste.
 
@@ -87,15 +87,17 @@ English recordings stop automatically after five minutes, wherever they run.
 
 ### Bangla transcription and Romanization
 
-**Settings → Models → বাংলা** decides where Bangla runs. Kotha never moves from one to the other by itself.
+The **বাংলা** page decides where Bangla runs. Kotha never moves from one to the other by itself.
 
 **On this device**, no audio leaves the computer:
 
 | Model      | Download | বাংলা script | English letters                    |
 | ---------- | -------- | ------------ | ---------------------------------- |
-| Flex small | 891 MB   | Offline      | Offline                            |
-| Flex full  | 1.4 GB   | Offline      | Offline                            |
+| Flex small | 891 MB   | Offline      | Offline \*                         |
+| Flex full  | 1.4 GB   | Offline      | Offline \*                         |
 | SraVaani   | 540 MB   | Offline      | Sends the text to OpenAI or Gemini |
+
+\* You can choose to send the text to OpenAI or Gemini instead. Your voice still stays on this device.
 
 **Online:**
 
@@ -106,7 +108,7 @@ English recordings stop automatically after five minutes, wherever they run.
 5. If Romanization is enabled, the transcript is sent to the selected OpenAI or Gemini model.
 6. A successful Latin-script result is pasted. If only Romanization fails, the verified raw Bangla transcript is pasted instead.
 
-Bangla recordings stop automatically after two minutes. The audio and the final text are saved on your computer in **History**, under the same limit as English recordings. **Transcribe again** on a Bangla entry uses whatever is chosen for Bangla at that time.
+Bangla recordings stop automatically after two minutes. The audio and the final text are saved on your computer and listed on the **Home** page, under the same limit as English recordings. **Transcribe again** on a Bangla entry uses whatever is chosen for Bangla at that time.
 
 For the detailed implementation and failure contracts, see [KOTHA_CODEBASE_MAP.md](KOTHA_CODEBASE_MAP.md).
 
@@ -148,7 +150,7 @@ After launching:
 
 1. Grant microphone permission.
 2. On macOS, grant Accessibility permission so Kotha can type or paste into other applications.
-3. Download and select a local model in **Settings → Models**.
+3. Download and select a local model. You can change it later on the **English** page.
 4. Choose the microphone and confirm the ordinary transcription shortcut.
 5. Choose whether to type in Bangla: on this device, online, or not now.
 
@@ -165,14 +167,14 @@ All shortcuts are configurable in Settings.
 
 Enable push-to-talk if you prefer holding the shortcut for the duration of a recording. Otherwise, press once to start and once to stop.
 
-On macOS, **Settings → General → Double tap fn to talk** adds hands-free recording: tap Fn twice for one language, three times for the other, and once to stop. **Double tap types** chooses which language gets the double tap. The recording pill shows **EN** or **BN**. It is off by default. Kotha warns you there if macOS also uses the Fn key; to fix it, set **Press 🌐 key to** to **Do Nothing** in macOS Keyboard settings, and turn off double-tap Fn in other dictation apps.
+On macOS, **Shortcuts → Tap fn to talk** adds hands-free recording: tap Fn twice for one language, three times for the other, and once to stop. **Swap** chooses which language gets the double tap. The recording pill shows **EN** or **BN**. It is off by default. Kotha warns you there if macOS also uses the Fn key; to fix it, set **Press 🌐 key to** to **Do Nothing** in macOS Keyboard settings, and turn off double-tap Fn in other dictation apps.
 
 ### Configure the Bangla workflow
 
-**Write Bangla in** on the General page chooses English letters or বাংলা script. Open **Settings → Models** and expand **বাংলা** for the rest:
+Open the **বাংলা** page. **Write it in** chooses English letters or বাংলা script, and **Where it runs** has the rest:
 
-- **On this device:** download one of the three models. Bangla switches to it when it is ready, and an interrupted download continues later.
-- **Online:** add an OpenAI key, which covers both steps. Gemini can write the English letters instead. **Show connection details** has Deepgram, batch or streaming, the model names, and the time limit.
+- **On this device:** download the standard model, or another one under **Advanced**. Bangla switches to it when it is ready, and an interrupted download continues later.
+- **Online:** add an OpenAI key, which covers both steps. **Check** asks the service whether it accepts the key. **Advanced** has Deepgram, batch or streaming, and Gemini for the English letters. The model names and the time limit are on the Debug page, which you turn on in **About**.
 
 Deepgram and Gemini have their own keys. Turning Romanization off still sends audio to the transcription service, but the resulting transcript is pasted directly without being sent to a language-model provider.
 
@@ -204,7 +206,7 @@ If the built-in downloader cannot operate behind a proxy or restricted network:
 2. Create its `models` directory if it does not exist.
 3. Download the exact catalog file from its listed Handy or Hugging Face source.
 4. Preserve the expected filename or extracted directory name.
-5. Place it under `models`, then open **Settings → Models → English**, choose **Show all**, and use **Look again**. You can also restart Kotha.
+5. Place it under `models`, then open **English → Advanced → All English models**, and use **Look again**. You can also restart Kotha.
 
 Kotha can also discover user-provided compatible `.bin` and `.gguf` models. Model architecture and capabilities are inspected before the model is offered in Settings. Community models remain the user's responsibility and may not support every language, accelerator, translation, or streaming feature.
 
@@ -330,7 +332,7 @@ Install a tool compatible with the active display server:
 | Wayland     | `wtype`, `dotool`, or `ydotool`  |
 | KDE Wayland | `kwtype`, `dotool`, or `ydotool` |
 
-Then select an available typing tool in Advanced Settings if automatic selection is not suitable. Tools based on `uinput`, including `ydotool`, can require a running daemon and additional group/device permissions.
+Then select an available typing tool in **General → Advanced** if automatic selection is not suitable. Tools based on `uinput`, including `ydotool`, can require a running daemon and additional group/device permissions.
 
 ### A model is missing after switching from Handy
 

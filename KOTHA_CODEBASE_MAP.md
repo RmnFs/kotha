@@ -33,21 +33,26 @@ Kotha/
 ├── src/
 │   ├── App.tsx                                  # listens for Bangla error events
 │   ├── bindings.ts                              # generated command/settings types
-│   ├── components/Sidebar.tsx                   # page list (SECTIONS_CONFIG)
-│   ├── components/ui/SettingsPage.tsx           # row layout for settings pages (see §8)
-│   ├── components/settings/models/
-│   │   ├── ModelsSettings.tsx                   # Models page: English and বাংলা sections
-│   │   ├── EnglishSection.tsx                   # On this device or Online; local models
-│   │   ├── EnglishService.tsx                   # online English: service and key
-│   │   ├── BanglaSection.tsx                    # On this device or Online, and the status line
+│   ├── components/Sidebar.tsx                   # the pages, in the groups the sidebar shows (Page)
+│   ├── components/ui/SettingsPage.tsx           # page title and its status, such as "Ready"
+│   ├── components/ui/ChoiceCards.tsx            # the big choices, such as On this Mac or Online
+│   ├── components/ui/AdvancedSection.tsx        # the closed Advanced part at the bottom of a page
+│   ├── components/settings/home/                # RouteCards, HistoryList, KeepRecordings
+│   ├── components/settings/bangla/
+│   │   ├── BanglaSettings.tsx                   # the page: script, place, keys, and what is missing
 │   │   ├── BanglaModels.tsx                     # on-device models: download, use, delete, credits link
-│   │   └── BanglaServices.tsx                   # keys, services and connection details
+│   │   └── BanglaAdvanced.tsx                   # who hears Bangla and who writes English letters
+│   ├── components/settings/english/
+│   │   ├── EnglishSettings.tsx                  # the page: place, service, key, special words
+│   │   ├── EnglishStyles.tsx                    # Quick, Live and Most accurate, and the model of each
+│   │   └── EnglishModelList.tsx                 # every model by its real name
+│   ├── components/settings/services/ServiceKey.tsx  # one service's key, with Check
+│   ├── components/settings/{shortcuts,general,about}/   # the other pages
+│   ├── components/settings/debug/               # tests, BanglaConnection, AiCleanUp (post-processing)
 │   ├── components/onboarding/BanglaOnboarding.tsx   # "Do you want to type in Bangla?" in setup
-│   ├── hooks/useEnglish.ts                      # where English runs, its service and key
+│   ├── hooks/useEnglish.ts                      # where English runs, its service and what is missing
 │   ├── hooks/useBangla.ts                       # how Bangla works now and what it still needs
-│   ├── components/settings/general/RouteCards.tsx   # বাংলা and English cards on General
-│   ├── components/settings/general/BanglaScript.tsx # English letters or Bangla script
-│   ├── components/settings/bangla/BanglaDiagnosticCard.tsx # latest Debug Mode summary/details
+│   ├── hooks/usePlace.ts                        # looking at a place without moving there yet (§8)
 │   ├── components/settings/DoubleTapFn.tsx      # Fn taps on/off and which language is the double tap
 │   ├── components/settings/FnKeyWarning.tsx     # warns when macOS also uses Fn
 │   ├── components/settings/FnKeyPrompt.tsx      # asks for Do Nothing when Fn taps are turned on
@@ -64,6 +69,7 @@ Kotha/
     │   ├── split.rs                             # quiet-point splitting and the silence check
     │   └── mod.rs                               # download, resume, switch, delete
     ├── english_online.rs                        # English through Deepgram or OpenAI (§3a)
+    ├── service_key.rs                           # asks a service whether it accepts the saved key
     ├── speech_language.rs                       # English or Bangla, and the recording limit of each
     ├── bangla_notice.rs                         # outcome → overlay notice / tray warning table
     ├── bangla_transcription/
@@ -295,9 +301,11 @@ To add a different STT provider, add an adapter module implementing `BanglaTrans
 
 | Route                 | বাংলা script       | English letters                  |
 | --------------------- | ------------------ | -------------------------------- |
-| Flex small, Flex full | offline            | offline, by the model itself     |
+| Flex small, Flex full | offline            | offline, by the model itself \*  |
 | SraVaani              | offline            | transcript goes to OpenAI/Gemini |
 | Online                | OpenAI or Deepgram | then OpenAI or Gemini            |
+
+\* Unless `bangla_letters_online` is on, which is off by default. Then Flex writes বাংলা script and the text goes to OpenAI or Gemini, as with SraVaani. The voice stays on this device either way.
 
 **A route never falls back to another one.** A missing or failed local model is an error, because going online would send audio the user meant to keep.
 
@@ -484,31 +492,45 @@ Kotha normally runs from the tray, so every Bangla failure is also shown outside
 
 - **Overlay notice.** `overlay.rs::show_overlay_notice` shows a one-line message in the compact overlay (`notice` state in `RecordingOverlay.tsx`, text from `overlay.notice.*`) and hides it after 2–5 seconds. `bangla_notice.rs` is the single table that maps each STT error, Romanization fallback, paste failure, and microphone start failure to a message key, tone, duration, and a `setup_problem` flag. STT notices take the provider that failed, so they name Deepgram or OpenAI. Fallback notices ("Pasted Bangla · …") are shown only after the paste call returns; a failed paste replaces the fallback notice. Cancellation shows nothing. With overlay style None, no notice is shown and the overlay is simply hidden.
 - **Overlay generation counter.** Every overlay show and hide increments `OVERLAY_GENERATION`. Delayed hides (notice auto-hide and the 300 ms fade-out in `hide_recording_overlay`) only hide the window if nothing was shown since, so a stale timer cannot hide a newer recording's overlay.
-- **Tray warning.** A notice with `setup_problem` (missing/rejected key, invalid configuration, model unavailable, permission denied) raises `tray.rs::BANGLA_SETUP_WARNING`: the idle icon gets the warning badge and the menu shows "Bangla setup needs attention", which opens Models with বাংলা expanded: `App.tsx` handles the `open-settings-section` event's `"bangla"` value itself. The flag lives only in process memory and clears when any Bangla setting is saved (the ten setters in `shortcut/mod.rs`), when a later Bangla run pastes without a notice, or on restart. The colored Linux theme has no warning artwork, so only the menu item appears there.
+- **Tray warning.** A notice with `setup_problem` (missing/rejected key, invalid configuration, model unavailable, permission denied) raises `tray.rs::BANGLA_SETUP_WARNING`: the idle icon gets the warning badge and the menu shows "Bangla setup needs attention", which opens the বাংলা page through the `open-settings-section` event; its value is a `Page` name. The flag lives only in process memory and clears when any Bangla setting is saved (the setters in `shortcut/mod.rs`), when a later Bangla run pastes without a notice, or on restart. The colored Linux theme has no warning artwork, so only the menu item appears there.
 
 `src/App.tsx` still shows toasts for `bangla-transcription-error`, `bangla-romanization-error`, and the content-free `bangla-recording-limit-reached` event when the settings window is open. The limit event is informational: it tells the user that the first two minutes are being processed. `src/i18n/locales/en/translation.json` contains the `bangla.*` and `overlay.romanizing` resources.
 
 ## 8. Settings and typed IPC
 
-Settings pages are wrapped in `ui/SettingsPage.tsx`, which switches the shared setting components to plain rows with visible help text (`ui/settingsRows.ts`). Debug and Post Process are not wrapped and keep the boxed layout. `DESIGN.md` has the visual rules.
+The pages are Home, বাংলা, English, Shortcuts, General and About, plus Debug while `debug_mode` is on (About, or ⌘⇧D). Technical settings are in a closed **Advanced** part at the bottom of a page, or on Debug. `DESIGN.md` has the visual rules.
 
-The Bangla settings are the বাংলা section of the Models page, `src/components/settings/models/BanglaSection.tsx`:
+**বাংলা** (`bangla/BanglaSettings.tsx`) asks two questions and then shows only what the answers need:
 
-1. **Run Bangla:** On this device or Online. Looking at On this device does not switch until a model is ready; `useBangla.ts` separates what is chosen from what is being looked at.
-2. **Model** (on this device): the three models, and **Model credits**, which opens About at its credits. The Flex licence requires its exact "Built with…" line to be at least as prominent as any other credit, so every credit uses the same row.
-3. **Hearing Bangla** (online): the key of the hearing service.
-4. **English letters** (online, or SraVaani): OpenAI or Gemini, and its key. The key field is hidden when OpenAI does both steps.
-5. **Show connection details:** OpenAI or Deepgram for hearing, when audio is sent and the address (Deepgram), model names, and the time limit.
+1. **Write it in:** English letters or বাংলা script (`bangla_romanization_enabled`). The saved keys and models are kept when it is off.
+2. **Where it runs:** on this device or online, then a download or the keys, and one sentence that says where the voice and the text go.
+3. **Advanced:** the three models, the hearing service and when it gets the audio, and **English letters written by** (this device with Flex, OpenAI or Gemini).
+
+**Model credits** opens About at its credits. The Flex licence requires its exact "Built with…" line to be at least as prominent as any other credit, so every credit uses the same row.
+
+**English** (`english/EnglishSettings.tsx`) starts with the same question. On this device it offers Quick, Live and Most accurate; `EnglishStyles.tsx` maps them to catalog models. Any other model is under Advanced, and the page then says which one is in use.
+
+**A language never stops because of a choice that is not ready.** `usePlace.ts` first only shows what the other place needs. The language moves there once its key or model is present, or at once if it does not work now either. The choice is forgotten when it is done or when the user leaves the page, so it can never undo a later change from the menu bar.
+
+**Check** next to a key calls `service_key.rs`, which sends only the key: OpenAI and Gemini get a request for their model list, and Deepgram's server gets `/v1/auth/token`. A clear refusal is "rejected"; anything else that is not a success is "unclear", because a key with limited permissions can still work. The answer is never logged.
+
+**One row for two settings.** The saved settings did not change, so older versions still read them:
+
+| Row                                     | Saved settings                                                                      |
+| --------------------------------------- | ----------------------------------------------------------------------------------- |
+| Home → Keep                             | `history_limit` and `recording_retention_period`; asks before it deletes recordings |
+| General → After your text               | `append_trailing_space` and `auto_submit`                                           |
+| General → Microphone between recordings | `lazy_stream_close` and `always_on_microphone`                                      |
+
+`experimental_enabled` no longer has a switch and nothing reads it. It stays in the settings for older versions.
 
 Setup asks "Do you want to type in Bangla?" after the English model is ready (`BanglaOnboarding.tsx`), so the two downloads do not compete.
 
-Romanization itself is turned on or off by **Write Bangla in** on the General page (`BanglaScript.tsx`). The saved keys and models are kept when it is off.
+The Debug page has the Deepgram address, the model names and the time limit (`debug/BanglaConnection.tsx`), with a reset that keeps the keys. English post-processing (`debug/AiCleanUp.tsx`) is there too, because it is not ready for everyone: without a model or instructions it does nothing and does not say so. The page also shows the **Last Bangla recording** (`debug/BanglaDiagnosticCard.tsx`): total time after stopping, transcription and Romanization times with their provider and model, and the result. The details show the content-free stage timings and optional provider metadata described below.
 
-When global Debug Mode is enabled, `BanglaDiagnosticCard.tsx` adds a **Last Bangla diagnostic** group to the বাংলা section. Its default summary shows post-release total, STT time/provider/model/transport, Romanization time/provider/model, and the terminal result. The expandable details show the content-free stage timings and optional provider metadata described below. The clear action removes the current snapshot. When Debug Mode is off, the card is not mounted.
+`src-tauri/src/bangla_diagnostics.rs` owns one `Option<BanglaDiagnostic>` behind a process-memory mutex; it is not part of `AppSettings`, history, or any file. `get_latest_bangla_diagnostic` lets a newly opened Debug page fetch the most recent snapshot, while `BanglaDiagnosticEvent` updates an already open page (`diagnostic: null` clears it). `clear_latest_bangla_diagnostic` clears it explicitly. Disabling Debug Mode also clears it in the backend, and `publish` rechecks Debug Mode so an operation that finishes late cannot repopulate the snapshot.
 
-`src-tauri/src/bangla_diagnostics.rs` owns one `Option<BanglaDiagnostic>` behind a process-memory mutex; it is not part of `AppSettings`, history, or any file. `get_latest_bangla_diagnostic` lets a newly opened বাংলা section fetch the most recent snapshot, while `BanglaDiagnosticEvent` updates an already open page (`diagnostic: null` clears it). `clear_latest_bangla_diagnostic` clears it explicitly. Disabling Debug Mode also clears it in the backend, and `publish` rechecks Debug Mode so an operation that finishes late cannot repopulate the snapshot.
-
-The Rust setters are in `src-tauri/src/shortcut/mod.rs` and are registered in `src-tauri/src/lib.rs`:
+Most of the Rust commands are in `src-tauri/src/shortcut/mod.rs`, and all are registered in `src-tauri/src/lib.rs`:
 
 ```text
 change_english_engine_setting
@@ -529,6 +551,9 @@ change_bangla_romanization_provider_setting
 change_bangla_romanization_api_key_setting
 change_bangla_romanization_model_setting
 change_bangla_romanization_timeout_setting
+change_bangla_letters_online_setting
+reset_bangla_connection_settings
+check_service_key
 get_latest_bangla_diagnostic
 clear_latest_bangla_diagnostic
 ```
@@ -564,7 +589,7 @@ Add a `BanglaRomanizationProvider` implementation (or make the existing dispatch
 1. provider constants and `romanize_bangla` dispatch;
 2. provider-scoped default API-key/model maps and migration in `settings.rs`;
 3. provider validation in the four Romanization setters in `shortcut/mod.rs`;
-4. provider option/label in `BanglaSection.tsx` and the English resource;
+4. the service in `src/lib/constants/services.ts`, its name in the English resource, and its key check in `service_key.rs`;
 5. request/response/status mapping tests that do not expose real credentials.
 
 Preserve the single result contract and the action-level fallback rule.
@@ -579,7 +604,7 @@ Begin with `actions.rs::{stop_bangla_recording, complete_unless_cancelled, sched
 
 ### Change the Bangla hotkey or mode routing
 
-Trace `transcription_mode.rs` → `settings.rs` default binding merge → `actions.rs::ACTION_MAP` → `transcription_coordinator.rs` → shortcut implementations and the general settings hotkey UI. The mode binding must stay recognized by the coordinator and macOS Secure Input fallback. Verify PTT, toggle, Escape, cross-mode busy rejection, microphone failures, and paste behavior.
+Trace `transcription_mode.rs` → `settings.rs` default binding merge → `actions.rs::ACTION_MAP` → `transcription_coordinator.rs` → shortcut implementations and the Shortcuts page. The mode binding must stay recognized by the coordinator and macOS Secure Input fallback. Verify PTT, toggle, Escape, cross-mode busy rejection, microphone failures, and paste behavior.
 
 ### Change recorder/audio behavior
 

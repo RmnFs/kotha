@@ -10,7 +10,7 @@ The red and green design, approved on 2026-12-23. It replaces the earlier warm-p
 - **Green is for doing.** Main buttons, switches, selected choices, progress and focus outlines.
 - **Errors are not red alone.** Use an icon and clear words, with `--color-error`. Delete buttons that need confirming use `--color-danger`.
 - **Warnings are pale yellow with dark text**, the same in both themes.
-- **Help text is always visible** on the settings pages. Debug and Post Process still use the "i" icons.
+- **Help text is always visible** on the settings pages.
 - **Flat.** Color and thin lines separate things. Shadows are only for tooltips, menus, dialogs and pop-up messages.
 - **Every color has a light and a dark value.** Never put a hex value in a component.
 
@@ -42,10 +42,11 @@ Anek Bangla for both scripts, bundled in `src/assets/fonts/` with its license so
 
 - The window opens at 900 × 700 and can shrink to 680 × 570. Check both.
 - A page is a `SettingsPage` with `SettingsGroup` sections. Inside it, `SettingContainer` draws a row: title and help on the left, control on the right, a thin line below. Wide controls move below the text when there is little room.
-- Outside a `SettingsPage` the same components draw the older boxed layout. Only Debug and Post Process use it.
+- The main question of a page uses `ChoiceCards`: two or three big choices, each with one line of explanation.
+- A page about something that can be ready shows its status beside the title. Only "Ready" is green.
 - Choices with two or three short options use `SegmentedControl`. Longer lists use `Dropdown`.
 - Text fields use `DraftInput`, which saves when you leave the field or press Return.
-- Rarely used settings go behind **More options** (`Disclosure`).
+- Settings most people never need go in the page's closed **Advanced** part (`AdvancedSection`), and tests and technical values on the Debug page.
 
 ## Recording bar
 
