@@ -26,6 +26,7 @@ mod secure_input;
 mod settings;
 mod shortcut;
 mod signal_handle;
+mod speech_language;
 mod transcription_coordinator;
 mod transcription_mode;
 mod tray;
@@ -820,7 +821,8 @@ pub fn run(cli_args: CliArgs) {
             managers::history::HistoryUpdatePayload,
             managers::transcription::StreamTextEvent,
             managers::transcription::StreamPhaseEvent,
-        ]);
+        ])
+        .constant("MAX_ENGLISH_MINUTES", speech_language::MAX_ENGLISH_MINUTES);
 
     #[cfg(debug_assertions)] // <- Only export on non-release builds
     specta_builder

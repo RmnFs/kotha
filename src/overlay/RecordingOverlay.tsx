@@ -3,7 +3,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Info, TriangleAlert } from "lucide-react";
 import "./RecordingOverlay.css";
-import { commands, events } from "@/bindings";
+import { commands, events, MAX_ENGLISH_MINUTES } from "@/bindings";
 import type {
   StreamPhase,
   StreamPhaseEvent,
@@ -245,13 +245,18 @@ const RecordingOverlay: React.FC = () => {
     <div className="sbase">
       <div className="sbase-l">
         <span className="sspinner" />
-        {/* The limit label is long and already names Bangla. */}
+        {/* The limit label is long and already names the language. */}
         {state !== "limit_reached" && languageTag}
       </div>
       <span className="swork-label">{label}</span>
       <div className="sbase-r">{showCancel && cancelBtn}</div>
     </div>
   );
+
+  const limitLabel =
+    language === "bn"
+      ? t("overlay.limitReached")
+      : t("overlay.limitReachedEnglish", { minutes: MAX_ENGLISH_MINUTES });
 
   // ---- Live overlay: a pill that sculpts open into a panel ----
   if (state === "streaming") {
@@ -296,7 +301,9 @@ const RecordingOverlay: React.FC = () => {
             ? workingRow(
                 workKind === "polishing"
                   ? t("overlay.processing")
-                  : t("overlay.transcribing"),
+                  : workKind === "limitreached"
+                    ? limitLabel
+                    : t("overlay.transcribing"),
                 true,
               )
             : listeningRow(open, true)}
@@ -341,7 +348,7 @@ const RecordingOverlay: React.FC = () => {
       : state === "processing"
         ? t("overlay.processing")
         : state === "limit_reached"
-          ? t("overlay.limitReached")
+          ? limitLabel
           : t("overlay.transcribing");
 
   return (

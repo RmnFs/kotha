@@ -264,7 +264,7 @@
           "missing": "Download a model in Models first.",
           "notSetUp": "Set it up in Models first."
         },
-        "english": "Works offline, on this device.",
+        "english": "Works offline, on this device. Up to {{minutes}} minutes.",
         "englishDownloading": "The model is still downloading: {{percentage}}%.",
         "englishNoModel": "Choose a model in Models first."
       },
@@ -315,7 +315,7 @@
           "description": "Looks again in the models folder and the Hugging Face cache.",
           "button": "Look again"
         },
-        "footer": "Runs on this device. Your voice is not sent anywhere.",
+        "footer": "Runs on this device. Your voice is not sent anywhere. Up to {{minutes}} minutes for each recording.",
         "missing": "Model missing",
         "downloading": "Downloading {{percentage}}%",
         "progress": "{{percentage}}% · {{speed}} MB/s"
@@ -791,6 +791,12 @@
       }
     }
   },
+  "english": {
+    "recordingLimit": {
+      "title": "{{minutes}}-minute recording limit reached",
+      "description": "Kotha stopped recording and is writing what you said."
+    }
+  },
   "bangla": {
     "recordingLimit": {
       "title": "Two-minute recording limit reached",
@@ -1013,6 +1019,7 @@
     "processing": "Processing...",
     "romanizing": "Romanizing...",
     "limitReached": "2 min up · writing Bangla",
+    "limitReachedEnglish": "{{minutes}} min up · writing English",
     "language": {
       "en": "EN",
       "bn": "BN"

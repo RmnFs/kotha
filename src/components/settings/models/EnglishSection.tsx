@@ -2,7 +2,7 @@ import React, { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
-import type { ModelInfo } from "@/bindings";
+import { MAX_ENGLISH_MINUTES, type ModelInfo } from "@/bindings";
 import type { ModelCardStatus } from "@/components/onboarding";
 import { supportsLanguageCode } from "@/lib/constants/languages";
 import { formatModelSize } from "@/lib/utils/format";
@@ -161,7 +161,9 @@ export const EnglishSection: React.FC<EnglishSectionProps> = ({
       }
       status={status}
       problem={!activeModel && !downloadingId}
-      footer={t("settings.models.english.footer")}
+      footer={t("settings.models.english.footer", {
+        minutes: MAX_ENGLISH_MINUTES,
+      })}
       open={open}
       onToggle={onToggle}
     >

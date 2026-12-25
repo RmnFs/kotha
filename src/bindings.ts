@@ -1100,7 +1100,7 @@ streamTextEvent: "stream-text-event"
 
 /** user-defined constants **/
 
-
+export const MAX_ENGLISH_MINUTES = 5 as const;
 
 /** user-defined types **/
 
@@ -1387,7 +1387,11 @@ export type StreamTextEvent = { committed: string; tentative: string }
 /**
  * Semantic kind of "working" phase, used to localize the spinner label.
  */
-export type StreamWorkKind = "transcribing" | "polishing"
+export type StreamWorkKind = "transcribing" | 
+/**
+ * Transcribing, because the recording reached its time limit.
+ */
+"limitreached" | "polishing"
 /**
  * UI appearance mode. `System` follows the OS `prefers-color-scheme`; `Light`
  * and `Dark` force one of the two palettes Kotha ships.

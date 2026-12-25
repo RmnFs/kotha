@@ -25,14 +25,13 @@ use crate::audio_toolkit::constants::WHISPER_SAMPLE_RATE;
 use crate::settings::{
     AppSettings, BanglaSttMode, DEEPGRAM_BANGLA_STT_PROVIDER_ID, OPENAI_BANGLA_STT_PROVIDER_ID,
 };
+use crate::speech_language::SpeechLanguage;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-const MAX_BANGLA_AUDIO_SECONDS: usize = 2 * 60;
-pub(crate) const MAX_BANGLA_AUDIO_SAMPLES: usize =
-    WHISPER_SAMPLE_RATE as usize * MAX_BANGLA_AUDIO_SECONDS;
+pub(crate) const MAX_BANGLA_AUDIO_SAMPLES: usize = SpeechLanguage::Bangla.max_samples();
 
 /// A completed capture ready for a batch provider. The recorder guarantees
 /// 16 kHz mono samples; the provider owns its transport encoding.

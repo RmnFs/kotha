@@ -83,6 +83,8 @@ pub enum StreamPhase {
 #[serde(rename_all = "lowercase")]
 pub enum StreamWorkKind {
     Transcribing,
+    /// Transcribing, because the recording reached its time limit.
+    LimitReached,
     Polishing,
 }
 

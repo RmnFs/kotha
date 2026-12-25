@@ -69,7 +69,7 @@ enum Command {
     Cancel {
         recording_was_active: bool,
     },
-    BanglaLimitReached {
+    LimitReached {
         binding_id: String,
         session_id: u64,
         push_to_talk: bool,
@@ -324,7 +324,7 @@ impl TranscriptionCoordinator {
                                 stage = Stage::Idle;
                             }
                         }
-                        Command::BanglaLimitReached {
+                        Command::LimitReached {
                             binding_id,
                             session_id,
                             push_to_talk,
@@ -343,7 +343,7 @@ impl TranscriptionCoordinator {
                             );
                             pending_release = None;
                             if matches!(&stage, Stage::Recording(id) if id == &binding_id)
-                                && crate::actions::stop_bangla_recording_at_limit(
+                                && crate::actions::stop_recording_at_limit(
                                     &app,
                                     &binding_id,
                                     session_id,
@@ -425,10 +425,11 @@ impl TranscriptionCoordinator {
         }
     }
 
-    pub fn request_bangla_limit_stop(&self, binding_id: &str, session_id: u64, push_to_talk: bool) {
+    /// Stop a recording that reached the limit for its language.
+    pub fn request_limit_stop(&self, binding_id: &str, session_id: u64, push_to_talk: bool) {
         if self
             .tx
-            .send(Command::BanglaLimitReached {
+            .send(Command::LimitReached {
                 binding_id: binding_id.to_string(),
                 session_id,
                 push_to_talk,

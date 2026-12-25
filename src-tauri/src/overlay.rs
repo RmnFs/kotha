@@ -1,6 +1,7 @@
 use crate::input;
 use crate::settings;
 use crate::settings::{OverlayPosition, OverlayStyle};
+use crate::speech_language::SpeechLanguage;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -490,27 +491,18 @@ fn overlay_generation_unchanged(expected: u64) -> bool {
     OVERLAY_GENERATION.load(Ordering::SeqCst) == expected
 }
 
-/// Route shown as a short label (EN or BN) on the recording pill.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub enum OverlayLanguage {
-    #[serde(rename = "en")]
-    English,
-    #[serde(rename = "bn")]
-    Bangla,
-}
-
-/// Route of the latest recording. Set when its overlay first appears and
+/// Language of the latest recording. Set when its overlay first appears and
 /// reused by the working states that follow.
-static OVERLAY_LANGUAGE: Mutex<OverlayLanguage> = Mutex::new(OverlayLanguage::English);
+static OVERLAY_LANGUAGE: Mutex<SpeechLanguage> = Mutex::new(SpeechLanguage::English);
 
 /// Payload of the `show-overlay` event.
 #[derive(Clone, Debug, serde::Serialize)]
 struct ShowOverlayEvent<'a> {
     state: &'a str,
-    language: OverlayLanguage,
+    language: SpeechLanguage,
 }
 
-fn set_overlay_language(language: OverlayLanguage) {
+fn set_overlay_language(language: SpeechLanguage) {
     *OVERLAY_LANGUAGE.lock().unwrap_or_else(|e| e.into_inner()) = language;
 }
 
@@ -569,7 +561,7 @@ pub fn show_notice_then_recording_overlay(
     kind: OverlayNoticeKind,
     message_key: &'static str,
     duration: std::time::Duration,
-    language: OverlayLanguage,
+    language: SpeechLanguage,
 ) {
     set_overlay_language(language);
     if settings::get_settings(app_handle).overlay_style == OverlayStyle::None {
@@ -730,13 +722,13 @@ fn show_overlay_state_on_main(app_handle: &AppHandle, state: &str) {
 }
 
 /// Shows the recording overlay window with fade-in animation
-pub fn show_recording_overlay(app_handle: &AppHandle, language: OverlayLanguage) {
+pub fn show_recording_overlay(app_handle: &AppHandle, language: SpeechLanguage) {
     set_overlay_language(language);
     show_overlay_state(app_handle, "recording");
 }
 
 /// Shows the larger streaming overlay that displays live transcription text
-pub fn show_streaming_overlay(app_handle: &AppHandle, language: OverlayLanguage) {
+pub fn show_streaming_overlay(app_handle: &AppHandle, language: SpeechLanguage) {
     set_overlay_language(language);
     show_overlay_state(app_handle, "streaming");
 }
@@ -746,8 +738,8 @@ pub fn show_transcribing_overlay(app_handle: &AppHandle) {
     show_overlay_state(app_handle, "transcribing");
 }
 
-/// Shows the working overlay after a Bangla recording hit the two-minute
-/// limit and is being sent automatically
+/// Shows the working overlay after a recording hit the limit for its language
+/// and was stopped automatically
 pub fn show_limit_reached_overlay(app_handle: &AppHandle) {
     show_overlay_state(app_handle, "limit_reached");
 }

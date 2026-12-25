@@ -24,6 +24,7 @@ use crate::managers::transcription::StreamWorkKind;
 use crate::managers::transcription::TranscriptionManager;
 use crate::settings::{get_settings, AppSettings, OverlayStyle, APPLE_INTELLIGENCE_PROVIDER_ID};
 use crate::shortcut;
+use crate::speech_language::SpeechLanguage;
 use crate::transcription_mode::{
     TranscriptionMode, TRANSCRIBE_BANGLA_ROMANIZED_BINDING_ID, TRANSCRIBE_BINDING_ID,
     TRANSCRIBE_WITH_POST_PROCESS_BINDING_ID,
@@ -31,7 +32,7 @@ use crate::transcription_mode::{
 use crate::tray::{change_tray_icon, TrayIconState};
 use crate::utils::{
     self, show_limit_reached_overlay, show_processing_overlay, show_recording_overlay,
-    show_romanizing_overlay, show_transcribing_overlay, OverlayLanguage,
+    show_romanizing_overlay, show_transcribing_overlay,
 };
 use crate::TranscriptionCoordinator;
 use ferrous_opencc::{config::BuiltinConfig, OpenCC};
@@ -51,7 +52,6 @@ use tauri::{AppHandle, Emitter};
 static RECORDING_SESSION: AtomicU64 = AtomicU64::new(0);
 
 const CANCELLATION_POLL_INTERVAL: Duration = Duration::from_millis(25);
-const MAX_BANGLA_RECORDING_DURATION: Duration = Duration::from_secs(2 * 60);
 
 /// The Bangla route has one active recording at a time (enforced by the
 /// coordinator). Keep the in-flight STT identity selected at hotkey press so
@@ -74,15 +74,25 @@ struct BanglaRecordingStart {
 
 static BANGLA_RECORDING_START: Lazy<Mutex<Option<BanglaRecordingStart>>> =
     Lazy::new(|| Mutex::new(None));
-static NEXT_BANGLA_RECORDING_SESSION_ID: AtomicU64 = AtomicU64::new(1);
+
+/// The active English recording. Its ID keeps the time limit of an earlier,
+/// already finished recording from stopping this one.
+struct EnglishRecordingStart {
+    session_id: u64,
+    binding_id: String,
+}
+
+static ENGLISH_RECORDING_START: Mutex<Option<EnglishRecordingStart>> = Mutex::new(None);
+
+static NEXT_RECORDING_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum BanglaStopReason {
+enum StopReason {
     HotkeyRelease,
     LimitReached,
 }
 
-impl BanglaStopReason {
+impl StopReason {
     fn diagnostic_value(self) -> &'static str {
         match self {
             Self::HotkeyRelease => "hotkey_release",
@@ -460,7 +470,7 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
     // LLM setup the recording is still useful, but say first that it will
     // paste plain Bangla.
     match route.check_romanization(&settings) {
-        Ok(()) => show_recording_overlay(app, OverlayLanguage::Bangla),
+        Ok(()) => show_recording_overlay(app, SpeechLanguage::Bangla),
         Err(error) => {
             let on_device = matches!(route, BanglaRoute::OnDevice(_));
             let notice = romanization_setup_notice(error, on_device);
@@ -469,7 +479,7 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
                 notice.kind,
                 notice.message_key,
                 notice.duration,
-                OverlayLanguage::Bangla,
+                SpeechLanguage::Bangla,
             );
             utils::set_bangla_setup_warning(app, true);
         }
@@ -511,7 +521,7 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
     }
 
     if recording_error.is_none() {
-        let session_id = NEXT_BANGLA_RECORDING_SESSION_ID.fetch_add(1, Ordering::Relaxed);
+        let session_id = NEXT_RECORDING_SESSION_ID.fetch_add(1, Ordering::Relaxed);
         *BANGLA_RECORDING_START.lock().unwrap() = Some(BanglaRecordingStart {
             session_id,
             binding_id: binding_id.to_string(),
@@ -527,27 +537,13 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
         });
         shortcut::register_cancel_shortcut(app);
 
-        let deadline = recording_started_at + MAX_BANGLA_RECORDING_DURATION;
-        let app_for_deadline = app.clone();
-        let binding_id_for_deadline = binding_id.to_string();
-        let push_to_talk = settings.push_to_talk;
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(deadline.saturating_duration_since(Instant::now())).await;
-            if let Some(coordinator) = app_for_deadline.try_state::<TranscriptionCoordinator>() {
-                coordinator.request_bangla_limit_stop(
-                    &binding_id_for_deadline,
-                    session_id,
-                    push_to_talk,
-                );
-            } else {
-                let _ = stop_bangla_recording(
-                    &app_for_deadline,
-                    &binding_id_for_deadline,
-                    BanglaStopReason::LimitReached,
-                    Some(session_id),
-                );
-            }
-        });
+        stop_at_deadline(
+            app,
+            binding_id,
+            session_id,
+            recording_started_at + SpeechLanguage::Bangla.max_recording(),
+            settings.push_to_talk,
+        );
     } else {
         bangla_streaming.cancel_active();
         local_engine.recording_abandoned();
@@ -615,6 +611,20 @@ pub(crate) fn finish_cancelled_bangla_recording(app: &AppHandle) {
     latency.finish(app, "cancelled_while_recording", 0, 0);
 }
 
+/// Claim the active English recording, so only one stop can act on it.
+fn take_english_recording_start(
+    binding_id: &str,
+    expected_session_id: Option<u64>,
+) -> Option<EnglishRecordingStart> {
+    ENGLISH_RECORDING_START
+        .lock()
+        .unwrap()
+        .take_if(|recording| {
+            recording.binding_id == binding_id
+                && expected_session_id.is_none_or(|id| id == recording.session_id)
+        })
+}
+
 fn take_bangla_recording_start(
     binding_id: &str,
     expected_session_id: Option<u64>,
@@ -641,7 +651,7 @@ fn bangla_recording_matches(
 fn stop_bangla_recording(
     app: &AppHandle,
     binding_id: &str,
-    stop_reason: BanglaStopReason,
+    stop_reason: StopReason,
     expected_session_id: Option<u64>,
 ) -> bool {
     // Hotkey release, the safety deadline, and cancellation can race. Only the
@@ -664,7 +674,7 @@ fn stop_bangla_recording(
         stop_reason.diagnostic_value()
     );
 
-    if stop_reason == BanglaStopReason::LimitReached {
+    if stop_reason == StopReason::LimitReached {
         let _ = app.emit("bangla-recording-limit-reached", ());
     }
 
@@ -674,7 +684,7 @@ fn stop_bangla_recording(
 
     // Keep the normal working state visible while transcription finishes.
     change_tray_icon(app, TrayIconState::Transcribing);
-    if stop_reason == BanglaStopReason::LimitReached {
+    if stop_reason == StopReason::LimitReached {
         // The user did not stop this recording, so say why it ended.
         show_limit_reached_overlay(app);
     } else {
@@ -707,7 +717,7 @@ fn stop_bangla_recording(
         }
 
         let recorder_stop_started_at = Instant::now();
-        let samples = if stop_reason == BanglaStopReason::LimitReached {
+        let samples = if stop_reason == StopReason::LimitReached {
             rm.stop_recording_without_buffer(&binding_id, cancel_generation)
         } else {
             rm.stop_recording(&binding_id, cancel_generation)
@@ -972,19 +982,41 @@ fn stop_bangla_recording(
     true
 }
 
-/// Called only by the serialized transcription coordinator when the
-/// session-scoped safety deadline expires.
-pub(crate) fn stop_bangla_recording_at_limit(
+/// Stop a recording at `deadline` if it is still running by then. Goes through
+/// the coordinator, so it cannot race with a key press.
+fn stop_at_deadline(
     app: &AppHandle,
     binding_id: &str,
     session_id: u64,
-) -> bool {
-    stop_bangla_recording(
-        app,
-        binding_id,
-        BanglaStopReason::LimitReached,
-        Some(session_id),
-    )
+    deadline: Instant,
+    push_to_talk: bool,
+) {
+    let app = app.clone();
+    let binding_id = binding_id.to_string();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(deadline.saturating_duration_since(Instant::now())).await;
+        if let Some(coordinator) = app.try_state::<TranscriptionCoordinator>() {
+            coordinator.request_limit_stop(&binding_id, session_id, push_to_talk);
+        } else {
+            stop_recording_at_limit(&app, &binding_id, session_id);
+        }
+    });
+}
+
+/// Called only by the serialized transcription coordinator when the
+/// session-scoped safety deadline expires. Returns false if that recording has
+/// already ended.
+pub(crate) fn stop_recording_at_limit(app: &AppHandle, binding_id: &str, session_id: u64) -> bool {
+    let reason = StopReason::LimitReached;
+    match TranscriptionMode::from_binding_id(binding_id) {
+        Some(TranscriptionMode::BanglaRomanization) => {
+            stop_bangla_recording(app, binding_id, reason, Some(session_id))
+        }
+        Some(mode) => {
+            TranscribeAction { mode }.stop_english(app, binding_id, reason, Some(session_id))
+        }
+        None => false,
+    }
 }
 
 /// Save a finished Bangla recording to history without delaying the paste.
@@ -1634,10 +1666,10 @@ impl ShortcutAction for TranscribeAction {
         let overlay_started = Instant::now();
         match settings.overlay_style {
             OverlayStyle::Live if model_supports_streaming => {
-                utils::show_streaming_overlay(app, OverlayLanguage::English)
+                utils::show_streaming_overlay(app, SpeechLanguage::English)
             }
             OverlayStyle::Live | OverlayStyle::Minimal => {
-                show_recording_overlay(app, OverlayLanguage::English)
+                show_recording_overlay(app, SpeechLanguage::English)
             }
             OverlayStyle::None => {} // show_overlay_state no-ops on None anyway
         }
@@ -1652,6 +1684,7 @@ impl ShortcutAction for TranscribeAction {
         );
         debug!("Microphone mode - always_on: {}", is_always_on);
 
+        let deadline = Instant::now() + SpeechLanguage::English.max_recording();
         let mut recording_error: Option<String> = None;
         if is_always_on {
             // Always-on mode: Play audio feedback immediately, then apply mute after sound finishes
@@ -1697,6 +1730,18 @@ impl ShortcutAction for TranscribeAction {
         }
 
         if recording_error.is_none() {
+            let session_id = NEXT_RECORDING_SESSION_ID.fetch_add(1, Ordering::Relaxed);
+            *ENGLISH_RECORDING_START.lock().unwrap() = Some(EnglishRecordingStart {
+                session_id,
+                binding_id: binding_id.clone(),
+            });
+            stop_at_deadline(
+                app,
+                &binding_id,
+                session_id,
+                deadline,
+                settings.push_to_talk,
+            );
             // Dynamically register the cancel shortcut in a separate task to avoid deadlock
             shortcut::register_cancel_shortcut(app);
         } else {
@@ -1731,15 +1776,43 @@ impl ShortcutAction for TranscribeAction {
 
     fn stop(&self, app: &AppHandle, binding_id: &str, _shortcut_str: &str) {
         if !self.mode.uses_local_inference() {
-            let _ = stop_bangla_recording(app, binding_id, BanglaStopReason::HotkeyRelease, None);
+            let _ = stop_bangla_recording(app, binding_id, StopReason::HotkeyRelease, None);
             return;
         }
+        self.stop_english(app, binding_id, StopReason::HotkeyRelease, None);
+    }
+}
+
+impl TranscribeAction {
+    /// Stop an English recording, then transcribe and paste it. With
+    /// `expected_session_id` this does nothing, and returns false, unless that
+    /// recording is still the active one.
+    fn stop_english(
+        &self,
+        app: &AppHandle,
+        binding_id: &str,
+        stop_reason: StopReason,
+        expected_session_id: Option<u64>,
+    ) -> bool {
+        let recording_start = take_english_recording_start(binding_id, expected_session_id);
+        if expected_session_id.is_some() && recording_start.is_none() {
+            debug!("Ignoring a time limit for a recording that has ended: {binding_id}");
+            return false;
+        }
+        let limit_reached = stop_reason == StopReason::LimitReached;
 
         // Unregister the cancel shortcut when transcription stops
         shortcut::unregister_cancel_shortcut(app);
 
         let stop_time = Instant::now();
-        debug!("TranscribeAction::stop called for binding: {}", binding_id);
+        debug!(
+            "TranscribeAction::stop called for binding: {} (reason={})",
+            binding_id,
+            stop_reason.diagnostic_value()
+        );
+        if limit_reached {
+            let _ = app.emit("english-recording-limit-reached", ());
+        }
 
         let ah = app.clone();
         let rm = Arc::clone(&app.state::<Arc<AudioRecordingManager>>());
@@ -1755,10 +1828,12 @@ impl ShortcutAction for TranscribeAction {
         // Capture this before finalizing the stream so every later working state
         // targets the same overlay that was shown for this transcription.
         let use_streaming_overlay = should_use_streaming_overlay(style, tm.is_streaming());
-        if use_streaming_overlay {
-            tm.emit_stream_working(StreamWorkKind::Transcribing);
-        } else {
-            show_transcribing_overlay(app);
+        // The user did not stop at the limit, so say why it ended.
+        match (use_streaming_overlay, limit_reached) {
+            (true, true) => tm.emit_stream_working(StreamWorkKind::LimitReached),
+            (true, false) => tm.emit_stream_working(StreamWorkKind::Transcribing),
+            (false, true) => show_limit_reached_overlay(app),
+            (false, false) => show_transcribing_overlay(app),
         }
 
         // Unmute before playing audio feedback so the stop sound is audible
@@ -1779,7 +1854,14 @@ impl ShortcutAction for TranscribeAction {
             );
 
             let stop_recording_time = Instant::now();
-            if let Some(samples) = rm.stop_recording(&binding_id, cancel_generation) {
+            let samples = if limit_reached {
+                rm.stop_recording_without_buffer(&binding_id, cancel_generation)
+            } else {
+                rm.stop_recording(&binding_id, cancel_generation)
+            };
+            if let Some(mut samples) = samples {
+                // Closing the microphone can add a few frames past the limit.
+                samples.truncate(SpeechLanguage::English.max_samples());
                 debug!(
                     "Recording stopped and samples retrieved in {:?}, sample count: {}",
                     stop_recording_time.elapsed(),
@@ -1993,6 +2075,7 @@ impl ShortcutAction for TranscribeAction {
             "TranscribeAction::stop completed in {:?}",
             stop_time.elapsed()
         );
+        true
     }
 }
 
@@ -2069,7 +2152,8 @@ mod tests {
     use super::{
         bangla_outcome_category, bangla_recording_matches, complete_unless_cancelled,
         is_blank_transcription, should_use_streaming_overlay, strip_think_block,
-        BanglaRecordingStart,
+        take_english_recording_start, BanglaRecordingStart, EnglishRecordingStart,
+        ENGLISH_RECORDING_START,
     };
     use crate::bangla_diagnostics::BanglaDiagnosticOutcomeCategory;
     use crate::bangla_route::BanglaRoute;
@@ -2150,6 +2234,21 @@ mod tests {
             "transcribe_bangla_romanized",
             None
         ));
+    }
+
+    #[test]
+    fn an_english_time_limit_stops_only_its_own_recording() {
+        *ENGLISH_RECORDING_START.lock().unwrap() = Some(EnglishRecordingStart {
+            session_id: 42,
+            binding_id: "transcribe".to_string(),
+        });
+        // The timers of an earlier recording and of another shortcut.
+        assert!(take_english_recording_start("transcribe", Some(41)).is_none());
+        assert!(take_english_recording_start("transcribe_with_post_process", Some(42)).is_none());
+
+        assert!(take_english_recording_start("transcribe", Some(42)).is_some());
+        // Already stopped, so neither a key nor the timer finds it again.
+        assert!(take_english_recording_start("transcribe", None).is_none());
     }
 
     #[test]

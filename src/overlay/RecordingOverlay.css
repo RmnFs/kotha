@@ -158,7 +158,7 @@
 .scard.compact.cworking {
   width: var(--ov-work-w);
 }
-/* The two-minute limit label is longer than the other working labels. */
+/* The time limit label is longer than the other working labels. */
 .scard.compact.cworking.climit {
   width: var(--ov-notice-w);
 }

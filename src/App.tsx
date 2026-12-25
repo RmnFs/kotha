@@ -23,7 +23,7 @@ import { WhatsNewGate } from "./components/whats-new";
 import { useSettings } from "./hooks/useSettings";
 import { useAutoSelectDownloadedModel } from "./hooks/useAutoSelectDownloadedModel";
 import { useSettingsStore } from "./stores/settingsStore";
-import { commands } from "@/bindings";
+import { commands, MAX_ENGLISH_MINUTES } from "@/bindings";
 
 type OnboardingStep = "accessibility" | "model" | "bangla" | "done";
 
@@ -163,16 +163,21 @@ function App() {
     };
   }, []);
 
-  // The Bangla safety deadline finalizes normally; this is informational, not
-  // a transcription failure. The event deliberately carries no user content.
+  // Reaching the time limit finishes the recording normally; this is
+  // informational, not a failure. The events carry no user content.
   useEffect(() => {
-    const unlisten = listen("bangla-recording-limit-reached", () => {
-      toast.info(t("bangla.recordingLimit.title"), {
-        description: t("bangla.recordingLimit.description"),
-      });
-    });
+    const listeners = (["bangla", "english"] as const).map((language) =>
+      listen(`${language}-recording-limit-reached`, () => {
+        toast.info(
+          t(`${language}.recordingLimit.title`, {
+            minutes: MAX_ENGLISH_MINUTES,
+          }),
+          { description: t(`${language}.recordingLimit.description`) },
+        );
+      }),
+    );
     return () => {
-      unlisten.then((fn) => fn());
+      listeners.forEach((unlisten) => unlisten.then((fn) => fn()));
     };
   }, [t]);
 

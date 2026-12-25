@@ -1,5 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
+import { MAX_ENGLISH_MINUTES } from "../../../bindings";
 import { useBangla } from "../../../hooks/useBangla";
 import { useOsType } from "../../../hooks/useOsType";
 import { useSettings } from "../../../hooks/useSettings";
@@ -89,7 +90,7 @@ export const RouteCards: React.FC = () => {
   const downloadingId = useEnglishDownloadId();
   const englishNote =
     loading || currentModel
-      ? t("settings.general.cards.english")
+      ? t("settings.general.cards.english", { minutes: MAX_ENGLISH_MINUTES })
       : downloadingId
         ? t("settings.general.cards.englishDownloading", {
             percentage: Math.round(
