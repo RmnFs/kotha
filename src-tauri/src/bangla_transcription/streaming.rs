@@ -19,7 +19,9 @@ use tokio::sync::{mpsc, oneshot, watch};
 /// setup jitter without allowing an offline endpoint to grow memory without
 /// bound. A full local recording is retained independently for batch fallback.
 const AUDIO_QUEUE_CAPACITY: usize = 512;
-const SESSION_RESULT_TIMEOUT: Duration = Duration::from_secs(35);
+/// How long the text may take after the recording stops. Then the whole
+/// recording is sent instead.
+const SESSION_RESULT_TIMEOUT: Duration = Duration::from_secs(12);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AbortReason {
@@ -204,11 +206,14 @@ impl BanglaStreamingManager {
                 if let Some(reason) = abort_reason {
                     Some(Err(StreamingFailure::from_abort(reason)))
                 } else {
-                    if session.commands.send(StreamCommand::Finish).await.is_err() {
-                        debug!("Streaming worker ended before finalization was queued");
-                    }
-
-                    match tokio::time::timeout(SESSION_RESULT_TIMEOUT, session.result).await {
+                    // The queue can be full, so asking for the text can wait too.
+                    let result = async {
+                        if session.commands.send(StreamCommand::Finish).await.is_err() {
+                            debug!("Streaming worker ended before finalization was queued");
+                        }
+                        session.result.await
+                    };
+                    match tokio::time::timeout(SESSION_RESULT_TIMEOUT, result).await {
                         Ok(Ok(result)) => Some(result),
                         Ok(Err(_)) => {
                             Some(Err(StreamingFailure::recoverable(BanglaSttError::Provider)))

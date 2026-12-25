@@ -4,7 +4,7 @@
 //! text, response bodies, or WebSocket close descriptions.
 
 use super::streaming::{AbortReason, StreamCommand, StreamingFailure};
-use super::{BanglaSttError, BanglaTranscript};
+use super::{parse_endpoint, BanglaSttError, BanglaTranscript};
 use crate::settings::{AppSettings, DEEPGRAM_BANGLA_STT_PROVIDER_ID as DEEPGRAM_PROVIDER_ID};
 use crate::speech_language::SpeechLanguage;
 use futures_util::{SinkExt, StreamExt};
@@ -21,8 +21,8 @@ use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{Error as WebSocketError, Message};
 
 const DEFAULT_DEEPGRAM_ENDPOINT: &str = "https://api.deepgram.com/v1/listen";
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-const FINALIZE_TIMEOUT: Duration = Duration::from_secs(20);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const FINALIZE_TIMEOUT: Duration = Duration::from_secs(8);
 const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(4);
 
 pub(super) struct DeepgramStreamingConfig {
@@ -72,17 +72,8 @@ fn streaming_url(
     model: &str,
     language: SpeechLanguage,
 ) -> Result<Url, StreamingFailure> {
-    let mut url = Url::parse(endpoint)
-        .map_err(|_| StreamingFailure::terminal(BanglaSttError::InvalidConfiguration))?;
-    let websocket_scheme = match url.scheme() {
-        "https" | "wss" => "wss",
-        "http" | "ws" => "ws",
-        _ => {
-            return Err(StreamingFailure::terminal(
-                BanglaSttError::InvalidConfiguration,
-            ))
-        }
-    };
+    let mut url = parse_endpoint(endpoint).map_err(StreamingFailure::terminal)?;
+    let websocket_scheme = if url.scheme() == "https" { "wss" } else { "ws" };
     url.set_scheme(websocket_scheme)
         .map_err(|_| StreamingFailure::terminal(BanglaSttError::InvalidConfiguration))?;
     {
@@ -90,6 +81,8 @@ fn streaming_url(
         query.append_pair("model", model);
         query.append_pair("language", language.code());
         query.append_pair("smart_format", "true");
+        // Deepgram must not keep the recording or train on it.
+        query.append_pair("mip_opt_out", "true");
         query.append_pair("encoding", "linear16");
         query.append_pair("sample_rate", "16000");
         query.append_pair("channels", "1");
@@ -97,10 +90,22 @@ fn streaming_url(
     Ok(url)
 }
 
+/// Run one live connection. An abort closes it at once, even while a send is
+/// stuck on a dead network.
 pub(super) async fn run(
     config: DeepgramStreamingConfig,
-    mut commands: mpsc::Receiver<StreamCommand>,
+    commands: mpsc::Receiver<StreamCommand>,
     mut abort: watch::Receiver<Option<AbortReason>>,
+) -> Result<BanglaTranscript, StreamingFailure> {
+    tokio::select! {
+        reason = wait_for_abort(&mut abort) => Err(failure_from_abort(reason)),
+        result = transcribe_live(config, commands) => result,
+    }
+}
+
+async fn transcribe_live(
+    config: DeepgramStreamingConfig,
+    mut commands: mpsc::Receiver<StreamCommand>,
 ) -> Result<BanglaTranscript, StreamingFailure> {
     let mut request = config
         .url
@@ -112,15 +117,10 @@ pub(super) async fn run(
     request.headers_mut().insert(AUTHORIZATION, authorization);
 
     let connect = tokio_tungstenite::connect_async(request);
-    let (socket, _) = tokio::select! {
-        reason = wait_for_abort(&mut abort) => return Err(failure_from_abort(reason)),
-        result = tokio::time::timeout(CONNECT_TIMEOUT, connect) => {
-            match result {
-                Ok(Ok(connection)) => connection,
-                Ok(Err(error)) => return Err(map_websocket_error(error)),
-                Err(_) => return Err(StreamingFailure::recoverable(BanglaSttError::Timeout)),
-            }
-        }
+    let (socket, _) = match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
+        Ok(Ok(connection)) => connection,
+        Ok(Err(error)) => return Err(map_websocket_error(error)),
+        Err(_) => return Err(StreamingFailure::recoverable(BanglaSttError::Timeout)),
     };
 
     let (mut writer, mut reader) = socket.split();
@@ -133,7 +133,6 @@ pub(super) async fn run(
 
     loop {
         tokio::select! {
-            reason = wait_for_abort(&mut abort) => return Err(failure_from_abort(reason)),
             command = commands.recv(), if finalize_deadline.is_none() => {
                 match command {
                     Some(StreamCommand::Audio(samples)) => {
@@ -171,7 +170,9 @@ pub(super) async fn run(
                         if consume_response(text.as_ref(), &mut transcript)?
                             && finalize_deadline.is_some()
                         {
-                            return transcript.finish();
+                            // Deepgram heard everything, so without words there
+                            // is no reason to send the recording again.
+                            return transcript.finish().map_err(StreamingFailure::terminal);
                         }
                     }
                     Some(Ok(Message::Ping(payload))) => {
@@ -181,7 +182,7 @@ pub(super) async fn run(
                             .map_err(map_websocket_error)?;
                     }
                     Some(Ok(Message::Close(_))) | None if finalize_deadline.is_some() => {
-                        return transcript.finish();
+                        return transcript.finish().map_err(StreamingFailure::recoverable);
                     }
                     Some(Ok(Message::Close(_))) | None => {
                         return Err(StreamingFailure::recoverable(
@@ -292,9 +293,8 @@ impl TranscriptAccumulator {
         Ok(())
     }
 
-    fn finish(self) -> Result<BanglaTranscript, StreamingFailure> {
-        let text = self.segments.into_values().collect::<Vec<_>>().join(" ");
-        BanglaTranscript::new(text).map_err(StreamingFailure::recoverable)
+    fn finish(self) -> Result<BanglaTranscript, BanglaSttError> {
+        BanglaTranscript::new(self.segments.into_values().collect::<Vec<_>>().join(" "))
     }
 }
 
@@ -379,6 +379,7 @@ mod tests {
         assert_eq!(query["sample_rate"], "16000");
         assert_eq!(query["channels"], "1");
         assert_eq!(query["smart_format"], "true");
+        assert_eq!(query["mip_opt_out"], "true");
     }
 
     #[test]
@@ -428,13 +429,6 @@ mod tests {
         .unwrap();
 
         assert_eq!(transcript.finish().unwrap().text, "আমি ভালো আছি");
-    }
-
-    #[test]
-    fn empty_final_stream_is_recoverable_for_batch_fallback() {
-        let failure = TranscriptAccumulator::default().finish().unwrap_err();
-        assert_eq!(failure.error, BanglaSttError::EmptyTranscript);
-        assert!(failure.fallback_allowed);
     }
 
     #[test]
@@ -519,6 +513,46 @@ mod tests {
         let transcript = run(config, command_rx, abort_rx).await.unwrap();
         assert_eq!(transcript.text, "আমি ভালো আছি");
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_abort_ends_a_stuck_send() {
+        // Accepts the connection, then never reads, like a dead network.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let _websocket = tokio_tungstenite::accept_async(socket).await.unwrap();
+            pending::<()>().await;
+        });
+        let config = DeepgramStreamingConfig {
+            url: streaming_url(
+                &format!("http://{address}/v1/listen"),
+                "nova-3",
+                SpeechLanguage::English,
+            )
+            .unwrap(),
+            api_key: "test-key".to_string(),
+        };
+        let (command_tx, command_rx) = mpsc::channel(1);
+        let (abort_tx, abort_rx) = watch::channel(None);
+        let worker = tokio::spawn(run(config, command_rx, abort_rx));
+        // Far more than the network buffers hold, so sending gets stuck.
+        let stuck = async {
+            loop {
+                let audio = StreamCommand::Audio(vec![0.0; 1_000_000]);
+                command_tx.send(audio).await.unwrap();
+            }
+        };
+        assert!(tokio::time::timeout(Duration::from_secs(1), stuck)
+            .await
+            .is_err());
+
+        abort_tx.send(Some(AbortReason::Cancelled)).unwrap();
+        let ended = tokio::time::timeout(Duration::from_secs(1), worker).await;
+        let failure = ended.expect("the stuck send kept going").unwrap();
+        assert_eq!(failure.unwrap_err().error, BanglaSttError::Cancelled);
+        server.abort();
     }
 
     #[tokio::test]

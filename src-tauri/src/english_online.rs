@@ -89,6 +89,7 @@ mod tests {
     #[derive(Clone, Copy, PartialEq)]
     enum Live {
         Works,
+        HearsNothing,
         Drops,
         RejectsKey,
     }
@@ -138,10 +139,15 @@ mod tests {
                 return;
             }
             if matches!(&message, Message::Text(text) if text.contains("CloseStream")) {
-                for reply in [
-                    r#"{"type":"Results","start":0.0,"duration":1.0,"is_final":true,"channel":{"alternatives":[{"transcript":"I asked clawed"}]}}"#,
-                    r#"{"type":"Metadata"}"#,
-                ] {
+                let heard = if live == Live::Works {
+                    "I asked clawed"
+                } else {
+                    ""
+                };
+                let results = format!(
+                    r#"{{"type":"Results","start":0.0,"duration":1.0,"is_final":true,"channel":{{"alternatives":[{{"transcript":"{heard}"}}]}}}}"#
+                );
+                for reply in [results, r#"{"type":"Metadata"}"#.into()] {
                     socket.send(Message::Text(reply.into())).await.unwrap();
                 }
             }
@@ -178,6 +184,14 @@ mod tests {
         assert_eq!(requests.len(), 1);
         assert!(requests[0].starts_with("GET"));
         assert!(requests[0].contains("model=nova-3&language=en&"));
+        assert!(requests[0].contains("mip_opt_out=true"));
+    }
+
+    #[tokio::test]
+    async fn a_recording_without_words_is_sent_only_once() {
+        let (result, requests) = record(Live::HearsNothing).await;
+        assert_eq!(result.unwrap_err(), BanglaSttError::EmptyTranscript);
+        assert_eq!(requests.len(), 1);
     }
 
     #[tokio::test]
@@ -187,6 +201,7 @@ mod tests {
         assert_eq!(requests.len(), 2);
         assert!(requests[1].starts_with("POST"));
         assert!(requests[1].contains("model=nova-3&language=en&"));
+        assert!(requests[1].contains("mip_opt_out=true"));
     }
 
     #[tokio::test]

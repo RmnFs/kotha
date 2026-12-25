@@ -29,14 +29,16 @@ use crate::settings::{
     AppSettings, DEEPGRAM_BANGLA_STT_PROVIDER_ID, OPENAI_BANGLA_STT_PROVIDER_ID,
 };
 use crate::speech_language::SpeechLanguage;
+use reqwest::Url;
 use std::fmt;
 use std::future::Future;
+use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 /// How long to wait for a connection. The whole request has its own limit.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(45);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// OpenAI takes files up to 25 MB. A WAV has two bytes for each sample.
 const MAX_UPLOAD_BYTES: usize = 25_000_000;
 const _: () = assert!(
@@ -78,7 +80,7 @@ impl RecordedAudio {
     /// recordings are bigger to send and take the service longer.
     fn request_timeout(&self) -> Duration {
         let length = Duration::from_secs(self.samples.len() as u64 / u64::from(self.sample_rate));
-        Duration::from_secs(45).max(length / 3)
+        Duration::from_secs(15) + length / 4
     }
 }
 
@@ -235,6 +237,23 @@ fn encode_wav(audio: &RecordedAudio) -> Result<Vec<u8>, BanglaSttError> {
     Ok(wav)
 }
 
+/// Check the Deepgram address from settings. The key and the recording must be
+/// encrypted on the way, so plain HTTP only works on this computer.
+pub(crate) fn parse_endpoint(endpoint: &str) -> Result<Url, BanglaSttError> {
+    let url = Url::parse(endpoint.trim()).map_err(|_| BanglaSttError::InvalidConfiguration)?;
+    let host = url.host_str().unwrap_or_default();
+    let on_this_computer = host == "localhost"
+        || host
+            .trim_matches(['[', ']'])
+            .parse::<IpAddr>()
+            .is_ok_and(|address| address.is_loopback());
+    match url.scheme() {
+        "https" => Ok(url),
+        "http" if on_this_computer => Ok(url),
+        _ => Err(BanglaSttError::InvalidConfiguration),
+    }
+}
+
 fn map_request_error(error: reqwest::Error) -> BanglaSttError {
     if error.is_timeout() {
         BanglaSttError::Timeout
@@ -385,9 +404,52 @@ mod tests {
             .request_timeout()
             .as_secs()
         };
-        assert_eq!(timeout(1), 45);
+        assert_eq!(timeout(1), 15);
         assert_eq!(timeout(2 * 60), 45);
-        assert_eq!(timeout(5 * 60), 100);
+        assert_eq!(timeout(5 * 60), 90);
+    }
+
+    #[test]
+    fn only_this_computer_may_be_reached_without_encryption() {
+        for allowed in [
+            "https://api.deepgram.com/v1/listen",
+            "http://localhost:8080/v1/listen",
+            "http://127.0.0.1:8080/v1/listen",
+            "http://[::1]:8080/v1/listen",
+        ] {
+            assert!(parse_endpoint(allowed).is_ok(), "{allowed}");
+        }
+        for refused in [
+            "http://api.deepgram.com/v1/listen",
+            "http://192.168.1.5/v1/listen",
+            "http://localhost.example.com/v1/listen",
+            "http://127.0.0.1.example.com/v1/listen",
+            "ws://api.deepgram.com/v1/listen",
+            "ftp://localhost/v1/listen",
+            "not a url",
+        ] {
+            assert_eq!(
+                parse_endpoint(refused).unwrap_err(),
+                BanglaSttError::InvalidConfiguration,
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unencrypted_address_is_found_before_recording() {
+        let mut settings = crate::settings::get_default_settings();
+        settings.bangla_stt_provider_id = DEEPGRAM_BANGLA_STT_PROVIDER_ID.into();
+        settings.english_stt_provider_id = DEEPGRAM_BANGLA_STT_PROVIDER_ID.into();
+        settings.set_bangla_stt_api_key("deepgram".into(), "test-key".into());
+        settings.bangla_stt_endpoint = "http://api.deepgram.com/v1/listen".into();
+        // Bangla sends whole recordings here, and English streams.
+        for language in [SpeechLanguage::Bangla, SpeechLanguage::English] {
+            assert_eq!(
+                check_stt_setup(&settings, language),
+                Err(BanglaSttError::InvalidConfiguration)
+            );
+        }
     }
 
     #[test]

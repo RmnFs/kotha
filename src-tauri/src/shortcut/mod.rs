@@ -1139,11 +1139,8 @@ pub fn change_bangla_stt_provider_setting(
 #[specta::specta]
 pub fn change_bangla_stt_endpoint_setting(app: AppHandle, endpoint: String) -> Result<(), String> {
     let endpoint = endpoint.trim();
-    let parsed = reqwest::Url::parse(endpoint)
-        .map_err(|_| "Enter a valid Bangla transcription endpoint".to_string())?;
-    if !matches!(parsed.scheme(), "https" | "http") {
-        return Err("Bangla transcription endpoint must use HTTP or HTTPS".to_string());
-    }
+    crate::bangla_transcription::parse_endpoint(endpoint)
+        .map_err(|_| "Enter a full address that starts with https://".to_string())?;
     let mut settings = settings::get_settings(&app);
     settings.bangla_stt_endpoint = endpoint.to_string();
     settings::write_settings(&app, settings);

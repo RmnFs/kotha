@@ -6,8 +6,9 @@
 //! transport details here so a provider swap does not affect actions or audio.
 
 use super::{
-    encode_wav, map_request_error, BanglaSttError, BanglaTranscript, BanglaTranscriptionProvider,
-    CancellationContext, RecordedAudio, TranscriptionFuture, CONNECT_TIMEOUT,
+    encode_wav, map_request_error, parse_endpoint, BanglaSttError, BanglaTranscript,
+    BanglaTranscriptionProvider, CancellationContext, RecordedAudio, TranscriptionFuture,
+    CONNECT_TIMEOUT,
 };
 use crate::settings::{AppSettings, DEEPGRAM_BANGLA_STT_PROVIDER_ID as DEEPGRAM_PROVIDER_ID};
 use crate::speech_language::SpeechLanguage;
@@ -98,15 +99,14 @@ fn deepgram_url(
     model: &str,
     language: SpeechLanguage,
 ) -> Result<Url, BanglaSttError> {
-    let mut url = Url::parse(endpoint).map_err(|_| BanglaSttError::InvalidConfiguration)?;
-    if !matches!(url.scheme(), "https" | "http") {
-        return Err(BanglaSttError::InvalidConfiguration);
-    }
+    let mut url = parse_endpoint(endpoint)?;
     {
         let mut query = url.query_pairs_mut();
         query.append_pair("model", model);
         query.append_pair("language", language.code());
         query.append_pair("smart_format", "true");
+        // Deepgram must not keep the recording or train on it.
+        query.append_pair("mip_opt_out", "true");
     }
     Ok(url)
 }
@@ -121,6 +121,8 @@ fn deepgram_client(api_key: &str, timeout: Duration) -> Result<reqwest::Client, 
         .default_headers(headers)
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(timeout)
+        // A redirect could pass the recording on to another server.
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| BanglaSttError::Provider)
 }
@@ -184,6 +186,7 @@ mod tests {
             assert_eq!(query["model"], "nova-3");
             assert_eq!(query["language"], code);
             assert_eq!(query["smart_format"], "true");
+            assert_eq!(query["mip_opt_out"], "true");
         }
     }
 
@@ -230,6 +233,34 @@ mod tests {
             extract_transcript(empty).unwrap_err(),
             BanglaSttError::EmptyTranscript
         );
+    }
+
+    #[tokio::test]
+    async fn redirects_are_not_followed() {
+        let other = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let other_address = other.local_addr().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = vec![0; 4096];
+            let _ = socket.read(&mut request).await.unwrap();
+            let reply = format!(
+                "HTTP/1.1 307 Temporary Redirect\r\nlocation: http://{other_address}/\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+            );
+            socket.write_all(reply.as_bytes()).await.unwrap();
+        });
+
+        let mut settings = get_default_settings();
+        settings.bangla_stt_endpoint = format!("http://{address}/v1/listen");
+        settings.set_bangla_stt_api_key(DEEPGRAM_PROVIDER_ID.into(), "test-key".into());
+        let audio = RecordedAudio::from_recorder(vec![0.0; 160], SpeechLanguage::English).unwrap();
+        let result = DeepgramNova3Provider
+            .transcribe(audio, &settings, CancellationContext::new(|| false))
+            .await;
+        assert_eq!(result.unwrap_err(), BanglaSttError::Provider);
+        let reached = tokio::time::timeout(Duration::from_millis(100), other.accept()).await;
+        assert!(reached.is_err(), "the recording was sent to another server");
     }
 
     #[tokio::test]
