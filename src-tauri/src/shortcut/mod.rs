@@ -71,6 +71,11 @@ pub fn reconcile_double_tap(app: &AppHandle) {
 /// Written synchronously by start/stop, so it always holds the latest request.
 static CANCEL_REQUESTED: AtomicBool = AtomicBool::new(false);
 
+/// Whether there is something for the cancel shortcut to cancel.
+pub(crate) fn can_cancel() -> bool {
+    CANCEL_REQUESTED.load(Ordering::SeqCst)
+}
+
 /// Whether the cancel shortcut is actually registered with the backend.
 /// The lock also serializes reconciliation passes.
 #[cfg(not(target_os = "linux"))]
@@ -86,7 +91,8 @@ pub fn register_cancel_shortcut(app: &AppHandle) {
     schedule_cancel_reconcile(app);
 }
 
-/// Unregister the cancel shortcut (called when recording stops)
+/// Unregister the cancel shortcut (called when recording stops, or later when
+/// the text can still be cancelled)
 pub fn unregister_cancel_shortcut(app: &AppHandle) {
     crate::secure_input::unregister_cancel_fallback(app);
 

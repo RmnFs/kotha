@@ -320,6 +320,18 @@ impl Drop for FinishGuard {
     }
 }
 
+/// Gives the cancel shortcut (Escape) back to other apps when dropped. Kept
+/// until the text is ready for Bangla and online English, because that can take
+/// a while.
+/// Declare it after [`FinishGuard`], so it is dropped before the next recording
+/// can start and ask for the shortcut again.
+struct CancelShortcutGuard(AppHandle);
+impl Drop for CancelShortcutGuard {
+    fn drop(&mut self) {
+        shortcut::unregister_cancel_shortcut(&self.0);
+    }
+}
+
 // Shortcut Action Trait
 pub trait ShortcutAction: Send + Sync {
     fn start(&self, app: &AppHandle, binding_id: &str, shortcut_str: &str);
@@ -671,7 +683,7 @@ fn stop_bangla_recording(
     };
 
     let post_stop_started_at = Instant::now();
-    shortcut::unregister_cancel_shortcut(app);
+    let cancel_shortcut = CancelShortcutGuard(app.clone());
 
     debug!(
         "Bangla transcription stop called for binding: {} (reason={})",
@@ -707,6 +719,7 @@ fn stop_bangla_recording(
     tauri::async_runtime::spawn(async move {
         let _guard = FinishGuard(ah.clone());
         let _model_guard = BanglaModelGuard(ah.clone());
+        let _cancel_shortcut = cancel_shortcut;
         let mut latency = BanglaLatency::new(
             settings.debug_mode,
             &settings,
@@ -976,10 +989,9 @@ fn stop_bangla_recording(
                 report_stt_failure(&ah, error, &latency.stt_provider);
                 latency.set_error(error.event_code());
                 latency.finish(&ah, "stt_failed", 0, 0);
-                // Keep the audio so it can be retried, unless nothing was said.
-                if error != BanglaSttError::EmptyTranscript {
-                    save_bangla_history(&ah, history_samples, String::new());
-                }
+                // Keep the audio so it can be retried, even if no words were
+                // heard: the user may have said something that was missed.
+                save_bangla_history(&ah, history_samples, String::new());
                 change_tray_icon(&ah, TrayIconState::Idle);
             }
         }
@@ -1886,8 +1898,8 @@ impl TranscribeAction {
         let online = recording_start.and_then(|recording| recording.online);
         let limit_reached = stop_reason == StopReason::LimitReached;
 
-        // Unregister the cancel shortcut when transcription stops
-        shortcut::unregister_cancel_shortcut(app);
+        // Dropped right here on this device.
+        let cancel_shortcut = online.is_some().then_some(CancelShortcutGuard(app.clone()));
 
         let stop_time = Instant::now();
         debug!(
@@ -1934,6 +1946,7 @@ impl TranscribeAction {
 
         tauri::async_runtime::spawn(async move {
             let _guard = FinishGuard(ah.clone());
+            let _cancel_shortcut = cancel_shortcut;
             debug!(
                 "Starting async transcription task for binding: {}",
                 binding_id
