@@ -163,7 +163,7 @@ impl HistoryManager {
     }
 
     /// Save a Bangla recording and the text it produced. Empty text means the
-    /// transcription failed and can be retried from the History page. Text is
+    /// transcription failed and can be retried from the Home page. Text is
     /// kept even if the audio cannot be written. Blocks on disk access.
     pub fn save_bangla_recording(&self, samples: &[f32], text: String) -> Result<()> {
         let file_name = format!("{BANGLA_FILE_PREFIX}{}.wav", Utc::now().timestamp());

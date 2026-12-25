@@ -24,6 +24,7 @@ mod overlay;
 mod paste_tx;
 pub mod portable;
 mod secure_input;
+mod service_key;
 mod settings;
 mod shortcut;
 mod signal_handle;
@@ -732,6 +733,9 @@ pub fn run(cli_args: CliArgs) {
             shortcut::change_bangla_romanization_api_key_setting,
             shortcut::change_bangla_romanization_model_setting,
             shortcut::change_bangla_romanization_timeout_setting,
+            shortcut::change_bangla_letters_online_setting,
+            shortcut::reset_bangla_connection_settings,
+            service_key::check_service_key,
             bangla_diagnostics::get_latest_bangla_diagnostic,
             bangla_diagnostics::clear_latest_bangla_diagnostic,
             shortcut::change_experimental_enabled_setting,

@@ -1,4 +1,4 @@
-//! English through an online service, when the user chose that in Models.
+//! English through an online service, when the user chose that in settings.
 //!
 //! Deepgram hears the audio while the user talks. OpenAI gets the finished
 //! recording. An online recording never falls back to the local model, and a

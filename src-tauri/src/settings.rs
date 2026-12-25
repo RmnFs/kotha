@@ -555,6 +555,10 @@ pub struct AppSettings {
     pub bangla_romanization_models: HashMap<String, String>,
     #[serde(default = "default_bangla_romanization_timeout_seconds")]
     pub bangla_romanization_timeout_seconds: u64,
+    /// Let the chosen service write English letters even when the on-device
+    /// model can do it. Models that cannot always use the service.
+    #[serde(default)]
+    pub bangla_letters_online: bool,
     #[serde(default)]
     pub mute_while_recording: bool,
     #[serde(default)]
@@ -1171,6 +1175,7 @@ pub fn get_default_settings() -> AppSettings {
         bangla_romanization_api_keys: default_bangla_romanization_api_keys(),
         bangla_romanization_models: default_bangla_romanization_models(),
         bangla_romanization_timeout_seconds: default_bangla_romanization_timeout_seconds(),
+        bangla_letters_online: false,
         mute_while_recording: false,
         append_trailing_space: false,
         theme: default_theme(),
@@ -1251,6 +1256,27 @@ impl AppSettings {
             &mut self.bangla_stt_api_keys
         };
         keys.insert(provider_id, api_key);
+    }
+
+    /// The key for any online service, including Gemini, which only writes
+    /// English letters.
+    pub(crate) fn service_key(&self, provider_id: &str) -> &str {
+        if provider_id == DEEPGRAM_BANGLA_STT_PROVIDER_ID {
+            return self.bangla_stt_api_key(provider_id);
+        }
+        self.bangla_romanization_api_keys
+            .get(provider_id)
+            .map(String::as_str)
+            .unwrap_or("")
+    }
+
+    /// Put the address, model names and time limit of the online services back
+    /// to Kotha's defaults. Keys and choices stay.
+    pub(crate) fn reset_bangla_connection(&mut self) {
+        self.bangla_stt_endpoint = default_bangla_stt_endpoint();
+        self.bangla_stt_models = default_bangla_stt_models();
+        self.bangla_romanization_models = default_bangla_romanization_models();
+        self.bangla_romanization_timeout_seconds = default_bangla_romanization_timeout_seconds();
     }
 
     pub fn active_post_process_provider(&self) -> Option<&PostProcessProvider> {
@@ -1513,6 +1539,40 @@ mod tests {
         assert_eq!(binding.default_binding, "option+shift+b");
         #[cfg(any(target_os = "windows", target_os = "linux"))]
         assert_eq!(binding.default_binding, "ctrl+shift+b");
+    }
+
+    #[test]
+    fn resetting_the_connection_keeps_keys_and_choices() {
+        let defaults = get_default_settings();
+        let mut settings = get_default_settings();
+        settings.bangla_stt_endpoint = "https://example.com/v1/listen".into();
+        settings.bangla_romanization_timeout_seconds = 9;
+        for models in [
+            &mut settings.bangla_stt_models,
+            &mut settings.bangla_romanization_models,
+        ] {
+            models.insert("openai".into(), "changed".into());
+        }
+        settings.set_bangla_stt_api_key("deepgram".into(), "deepgram-key".into());
+        settings.set_bangla_stt_api_key("openai".into(), "openai-key".into());
+        settings.bangla_stt_provider_id = "deepgram".into();
+        settings.bangla_romanization_provider_id = "gemini".into();
+        settings.bangla_letters_online = true;
+
+        settings.reset_bangla_connection();
+
+        assert_eq!(settings.bangla_stt_endpoint, defaults.bangla_stt_endpoint);
+        assert_eq!(settings.bangla_stt_models, defaults.bangla_stt_models);
+        assert_eq!(
+            settings.bangla_romanization_models,
+            defaults.bangla_romanization_models
+        );
+        assert_eq!(settings.bangla_romanization_timeout_seconds, 45);
+        assert_eq!(settings.service_key("deepgram"), "deepgram-key");
+        assert_eq!(settings.service_key("openai"), "openai-key");
+        assert_eq!(settings.bangla_stt_provider_id, "deepgram");
+        assert_eq!(settings.bangla_romanization_provider_id, "gemini");
+        assert!(settings.bangla_letters_online);
     }
 
     #[test]

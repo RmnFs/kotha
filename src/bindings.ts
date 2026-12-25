@@ -386,6 +386,36 @@ async changeBanglaRomanizationTimeoutSetting(timeoutSeconds: number) : Promise<R
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Choose who writes English letters when the on-device model could: that
+ * model, or the selected Romanization provider.
+ */
+async changeBanglaLettersOnlineSetting(enabled: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_bangla_letters_online_setting", { enabled }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Put the address, model names and time limit of the online services back to
+ * Kotha's defaults. Keys and choices stay.
+ */
+async resetBanglaConnectionSettings() : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("reset_bangla_connection_settings") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Check the key that is saved for `provider_id`.
+ */
+async checkServiceKey(providerId: string) : Promise<KeyCheck> {
+    return await TAURI_INVOKE("check_service_key", { providerId });
+},
 async getLatestBanglaDiagnostic() : Promise<Result<BanglaDiagnostic | null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_latest_bangla_diagnostic") };
@@ -1185,7 +1215,12 @@ bangla_stt_provider_id?: string; bangla_stt_endpoint?: string; bangla_stt_api_ke
  * remains separate from both Deepgram STT and optional English polishing.
  * When disabled, a verified Deepgram transcript is pasted directly.
  */
-bangla_romanization_enabled?: boolean; bangla_romanization_provider_id?: string; bangla_romanization_api_keys?: SecretMap; bangla_romanization_models?: Partial<{ [key in string]: string }>; bangla_romanization_timeout_seconds?: number; mute_while_recording?: boolean; append_trailing_space?: boolean; theme?: Theme; experimental_enabled?: boolean; lazy_stream_close?: boolean; keyboard_implementation?: KeyboardImplementation; show_tray_icon?: boolean; paste_delay_ms?: number; paste_delay_after_ms?: number; 
+bangla_romanization_enabled?: boolean; bangla_romanization_provider_id?: string; bangla_romanization_api_keys?: SecretMap; bangla_romanization_models?: Partial<{ [key in string]: string }>; bangla_romanization_timeout_seconds?: number; 
+/**
+ * Let the chosen service write English letters even when the on-device
+ * model can do it. Models that cannot always use the service.
+ */
+bangla_letters_online?: boolean; mute_while_recording?: boolean; append_trailing_space?: boolean; theme?: Theme; experimental_enabled?: boolean; lazy_stream_close?: boolean; keyboard_implementation?: KeyboardImplementation; show_tray_icon?: boolean; paste_delay_ms?: number; paste_delay_after_ms?: number; 
 /**
  * Debug-gated ("beta") receipt-sequenced paste: restore the clipboard only
  * after the target app actually reads the transcript, instead of after a
@@ -1315,6 +1350,12 @@ export type ImplementationChangeResult = { success: boolean;
  * List of binding IDs that were reset to defaults due to incompatibility
  */
 reset_bindings: string[] }
+export type KeyCheck = "works" | "rejected" | "offline" | 
+/**
+ * The service answered, but not in a way that settles it. A key with
+ * limited permissions can do this and still work for recordings.
+ */
+"unclear"
 export type KeyboardDiagnosticReport = { secure_input_enabled: boolean; culprit_pid: number | null; culprit_name: string | null; 
 /**
  * Counts only — key identity is deliberately never captured.

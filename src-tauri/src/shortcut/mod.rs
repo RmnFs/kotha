@@ -1303,6 +1303,30 @@ pub fn change_bangla_romanization_timeout_setting(
     Ok(())
 }
 
+/// Choose who writes English letters when the on-device model could: that
+/// model, or the selected Romanization provider.
+#[tauri::command]
+#[specta::specta]
+pub fn change_bangla_letters_online_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let mut settings = settings::get_settings(&app);
+    settings.bangla_letters_online = enabled;
+    settings::write_settings(&app, settings);
+    crate::tray::set_bangla_setup_warning(&app, false);
+    Ok(())
+}
+
+/// Put the address, model names and time limit of the online services back to
+/// Kotha's defaults. Keys and choices stay.
+#[tauri::command]
+#[specta::specta]
+pub fn reset_bangla_connection_settings(app: AppHandle) -> Result<(), String> {
+    let mut settings = settings::get_settings(&app);
+    settings.reset_bangla_connection();
+    settings::write_settings(&app, settings);
+    crate::tray::set_bangla_setup_warning(&app, false);
+    Ok(())
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn change_experimental_enabled_setting(app: AppHandle, enabled: bool) -> Result<(), String> {

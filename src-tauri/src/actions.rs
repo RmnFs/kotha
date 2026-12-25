@@ -489,8 +489,11 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
     match route.check_romanization(&settings) {
         Ok(()) => show_recording_overlay(app, SpeechLanguage::Bangla),
         Err(error) => {
-            let on_device = matches!(route, BanglaRoute::OnDevice(_));
-            let notice = romanization_setup_notice(error, on_device);
+            let flex_would_help = matches!(
+                route,
+                BanglaRoute::OnDevice(model) if !model.writes_english_letters()
+            );
+            let notice = romanization_setup_notice(error, flex_would_help);
             utils::show_notice_then_recording_overlay(
                 app,
                 notice.kind,
@@ -1049,7 +1052,7 @@ fn save_bangla_history(app: &AppHandle, samples: Vec<f32>, text: String) {
 }
 
 /// Run a saved Bangla recording through transcription and Romanization again, for
-/// the History page, on the route chosen now. If Romanization fails, the plain Bangla is returned only
+/// the Home page, on the route chosen now. If Romanization fails, the plain Bangla is returned only
 /// when `has_text` is false, so a retry never replaces good text with worse.
 /// Errors are the content-free codes used by the settings window.
 pub(crate) async fn retranscribe_bangla(
@@ -1097,7 +1100,7 @@ pub(crate) async fn retranscribe_bangla(
     }
 }
 
-/// Transcribe a saved English recording again, for the History page, wherever
+/// Transcribe a saved English recording again, for the Home page, wherever
 /// English runs now.
 pub(crate) async fn retranscribe_english(
     app: &AppHandle,

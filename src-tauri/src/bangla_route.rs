@@ -67,7 +67,9 @@ impl BanglaRoute {
     pub(crate) fn transcript_script(self, settings: &AppSettings) -> BanglaScript {
         match self {
             Self::OnDevice(model)
-                if settings.bangla_romanization_enabled && model.writes_english_letters() =>
+                if settings.bangla_romanization_enabled
+                    && model.writes_english_letters()
+                    && !settings.bangla_letters_online =>
             {
                 BanglaScript::EnglishLetters
             }
@@ -184,6 +186,28 @@ mod tests {
             );
             // No key is set, and none is needed.
             assert_eq!(route.check_romanization(&settings(true)), Ok(()));
+        }
+    }
+
+    #[test]
+    fn flex_leaves_english_letters_to_a_service_only_when_asked() {
+        for model in [FlexSmall, FlexFull] {
+            let route = BanglaRoute::OnDevice(model);
+            let mut letters = settings(true);
+            letters.bangla_letters_online = true;
+            assert!(route.romanizes_online(&letters));
+            assert_eq!(route.transcript_script(&letters), BanglaScript::Bangla);
+            assert_eq!(
+                route.check_romanization(&letters),
+                Err(RomanizationError::MissingConfiguration)
+            );
+            // The voice still stays on this device.
+            assert!(!route.streams(&letters));
+
+            // Bangla script needs no service, whatever was chosen for letters.
+            let mut script = settings(false);
+            script.bangla_letters_online = true;
+            assert!(!route.romanizes_online(&script));
         }
     }
 

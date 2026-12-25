@@ -154,12 +154,15 @@ pub(crate) fn romanization_fallback_notice(error: RomanizationError) -> Option<B
 }
 
 /// Romanization cannot run, so this recording will paste plain Bangla. Shown
-/// on the pill as the recording starts. On this device there is another way
-/// out: Flex writes English letters without a key.
-pub(crate) fn romanization_setup_notice(error: RomanizationError, on_device: bool) -> BanglaNotice {
+/// on the pill as the recording starts. With an on-device model that needs the
+/// service there is another way out: Flex writes English letters without a key.
+pub(crate) fn romanization_setup_notice(
+    error: RomanizationError,
+    flex_would_help: bool,
+) -> BanglaNotice {
     let message_key = match error {
         RomanizationError::ServiceRetired => "raw_choose_service",
-        RomanizationError::MissingConfiguration if on_device => "raw_key_missing_on_device",
+        RomanizationError::MissingConfiguration if flex_would_help => "raw_key_missing_on_device",
         RomanizationError::MissingConfiguration => "raw_key_missing",
         _ => "raw_check_settings",
     };
@@ -297,14 +300,15 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_key_on_device_also_points_to_flex() {
-        let key = |error, on_device| romanization_setup_notice(error, on_device).message_key;
+    fn a_missing_key_points_to_flex_when_that_helps() {
+        let key =
+            |error, flex_would_help| romanization_setup_notice(error, flex_would_help).message_key;
         let missing = RomanizationError::MissingConfiguration;
         assert_eq!(key(missing, false), "raw_key_missing");
         assert_eq!(key(missing, true), "raw_key_missing_on_device");
-        for on_device in [false, true] {
+        for flex_would_help in [false, true] {
             let retired = RomanizationError::ServiceRetired;
-            assert_eq!(key(retired, on_device), "raw_choose_service");
+            assert_eq!(key(retired, flex_would_help), "raw_choose_service");
         }
     }
 
