@@ -25,7 +25,8 @@ impl TranscriptionMode {
         }
     }
 
-    pub(crate) fn uses_local_inference(self) -> bool {
+    /// English runs on this device or online; `english_engine` decides.
+    pub(crate) fn is_english(self) -> bool {
         !matches!(self, Self::BanglaRomanization)
     }
 
@@ -60,10 +61,10 @@ mod tests {
     }
 
     #[test]
-    fn only_local_modes_use_local_inference() {
-        assert!(TranscriptionMode::Local.uses_local_inference());
-        assert!(TranscriptionMode::LocalWithPostProcessing.uses_local_inference());
-        assert!(!TranscriptionMode::BanglaRomanization.uses_local_inference());
+    fn every_mode_except_bangla_is_english() {
+        assert!(TranscriptionMode::Local.is_english());
+        assert!(TranscriptionMode::LocalWithPostProcessing.is_english());
+        assert!(!TranscriptionMode::BanglaRomanization.is_english());
         assert!(TranscriptionMode::LocalWithPostProcessing.requests_post_processing());
         assert!(!TranscriptionMode::BanglaRomanization.requests_post_processing());
     }

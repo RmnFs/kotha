@@ -9,3 +9,10 @@ export interface RecordingErrorEvent {
   error_type: string;
   detail?: string;
 }
+
+/** Why a recording was not transcribed. Never contains what was said. */
+export interface TranscriptionErrorEvent {
+  error_type: string;
+  provider: string;
+  percentage: number | null;
+}

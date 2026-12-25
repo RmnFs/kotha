@@ -1,4 +1,4 @@
-//! Deepgram Nova-3 WebSocket adapter for the optional Bangla streaming mode.
+//! Deepgram Nova-3 WebSocket adapter, which hears speech while the user talks.
 //!
 //! This module never logs endpoint URLs, authorization data, audio, transcript
 //! text, response bodies, or WebSocket close descriptions.
@@ -6,6 +6,7 @@
 use super::streaming::{AbortReason, StreamCommand, StreamingFailure};
 use super::{BanglaSttError, BanglaTranscript};
 use crate::settings::{AppSettings, DEEPGRAM_BANGLA_STT_PROVIDER_ID as DEEPGRAM_PROVIDER_ID};
+use crate::speech_language::SpeechLanguage;
 use futures_util::{SinkExt, StreamExt};
 use reqwest::Url;
 use serde::Deserialize;
@@ -20,7 +21,6 @@ use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{Error as WebSocketError, Message};
 
 const DEFAULT_DEEPGRAM_ENDPOINT: &str = "https://api.deepgram.com/v1/listen";
-const DEFAULT_DEEPGRAM_MODEL: &str = "nova-3";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const FINALIZE_TIMEOUT: Duration = Duration::from_secs(20);
 const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(4);
@@ -31,7 +31,10 @@ pub(super) struct DeepgramStreamingConfig {
 }
 
 impl DeepgramStreamingConfig {
-    pub(super) fn from_settings(settings: &AppSettings) -> Result<Self, StreamingFailure> {
+    pub(super) fn from_settings(
+        settings: &AppSettings,
+        language: SpeechLanguage,
+    ) -> Result<Self, StreamingFailure> {
         let api_key = settings
             .bangla_stt_api_keys
             .get(DEEPGRAM_PROVIDER_ID)
@@ -50,12 +53,7 @@ impl DeepgramStreamingConfig {
         } else {
             configured_endpoint
         };
-        let model = settings
-            .bangla_stt_models
-            .get(DEEPGRAM_PROVIDER_ID)
-            .map(String::as_str)
-            .unwrap_or(DEFAULT_DEEPGRAM_MODEL)
-            .trim();
+        let model = settings.stt_model(language, DEEPGRAM_PROVIDER_ID).trim();
         if model.is_empty() {
             return Err(StreamingFailure::terminal(
                 BanglaSttError::MissingConfiguration,
@@ -63,13 +61,17 @@ impl DeepgramStreamingConfig {
         }
 
         Ok(Self {
-            url: streaming_url(endpoint, model)?,
+            url: streaming_url(endpoint, model, language)?,
             api_key: api_key.to_string(),
         })
     }
 }
 
-fn streaming_url(endpoint: &str, model: &str) -> Result<Url, StreamingFailure> {
+fn streaming_url(
+    endpoint: &str,
+    model: &str,
+    language: SpeechLanguage,
+) -> Result<Url, StreamingFailure> {
     let mut url = Url::parse(endpoint)
         .map_err(|_| StreamingFailure::terminal(BanglaSttError::InvalidConfiguration))?;
     let websocket_scheme = match url.scheme() {
@@ -86,7 +88,7 @@ fn streaming_url(endpoint: &str, model: &str) -> Result<Url, StreamingFailure> {
     {
         let mut query = url.query_pairs_mut();
         query.append_pair("model", model);
-        query.append_pair("language", "bn");
+        query.append_pair("language", language.code());
         query.append_pair("smart_format", "true");
         query.append_pair("encoding", "linear16");
         query.append_pair("sample_rate", "16000");
@@ -362,8 +364,13 @@ mod tests {
     use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
 
     #[test]
-    fn streaming_url_uses_raw_16khz_bangla_audio() {
-        let url = streaming_url("https://api.deepgram.com/v1/listen", "nova-3").unwrap();
+    fn streaming_url_uses_raw_16khz_audio() {
+        let url = streaming_url(
+            "https://api.deepgram.com/v1/listen",
+            "nova-3",
+            SpeechLanguage::Bangla,
+        )
+        .unwrap();
         assert_eq!(url.scheme(), "wss");
         let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
         assert_eq!(query["model"], "nova-3");
@@ -376,7 +383,12 @@ mod tests {
 
     #[test]
     fn custom_http_endpoint_becomes_ws() {
-        let url = streaming_url("http://127.0.0.1:1234/v1/listen", "nova-3").unwrap();
+        let url = streaming_url(
+            "http://127.0.0.1:1234/v1/listen",
+            "nova-3",
+            SpeechLanguage::Bangla,
+        )
+        .unwrap();
         assert_eq!(url.scheme(), "ws");
     }
 
@@ -488,7 +500,12 @@ mod tests {
         });
 
         let config = DeepgramStreamingConfig {
-            url: streaming_url(&format!("http://{address}/v1/listen"), "nova-3").unwrap(),
+            url: streaming_url(
+                &format!("http://{address}/v1/listen"),
+                "nova-3",
+                SpeechLanguage::Bangla,
+            )
+            .unwrap(),
             api_key: "test-key".to_string(),
         };
         let (command_tx, command_rx) = mpsc::channel(4);
@@ -513,7 +530,12 @@ mod tests {
             tokio::time::sleep(Duration::from_secs(2)).await;
         });
         let config = DeepgramStreamingConfig {
-            url: streaming_url(&format!("http://{address}/v1/listen"), "nova-3").unwrap(),
+            url: streaming_url(
+                &format!("http://{address}/v1/listen"),
+                "nova-3",
+                SpeechLanguage::Bangla,
+            )
+            .unwrap(),
             api_key: "test-key".to_string(),
         };
         let (_command_tx, command_rx) = mpsc::channel(1);

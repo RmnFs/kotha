@@ -10,9 +10,11 @@ import { SettingContainer } from "../../ui/SettingContainer";
 import { SettingsGroup } from "../../ui/SettingsGroup";
 import { ToggleSwitch } from "../../ui/ToggleSwitch";
 
-const HEARING_SERVICES = ["openai", "deepgram"];
+/** Services that can turn speech into text, for Bangla and English. */
+export const HEARING_SERVICES = ["openai", "deepgram"];
 
-const useSave = () => {
+/** Runs a settings command, shows `errorKey` if it fails, and reloads. */
+export const useSave = (errorKey = "bangla.errors.save") => {
   const { t } = useTranslation();
   const { refreshSettings } = useSettings();
   return async (operation: Promise<{ status: string; error?: string }>) => {
@@ -20,7 +22,7 @@ const useSave = () => {
       const result = await operation;
       if (result.status === "error") throw new Error(result.error);
     } catch (error) {
-      toast.error(t("bangla.errors.save"), { description: String(error) });
+      toast.error(t(errorKey), { description: String(error) });
     }
     await refreshSettings();
   };

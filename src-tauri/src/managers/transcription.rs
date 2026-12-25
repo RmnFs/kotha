@@ -1745,6 +1745,13 @@ fn transcribe_cpp_run_plan(
     }
 }
 
+/// The same clean-up as a local transcript, for English an online service
+/// heard: custom words, filler words, and spacing.
+pub(crate) fn clean_up_online_english(raw: String, settings: &AppSettings) -> String {
+    let english = OutputLanguageEvidence::UserSelected("en".to_string());
+    post_process_transcription_text(raw, settings, false, &english, &[])
+}
+
 fn post_process_transcription_text(
     raw: String,
     settings: &AppSettings,

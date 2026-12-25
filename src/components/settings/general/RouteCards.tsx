@@ -2,6 +2,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { MAX_ENGLISH_MINUTES } from "../../../bindings";
 import { useBangla } from "../../../hooks/useBangla";
+import { useEnglish } from "../../../hooks/useEnglish";
 import { useOsType } from "../../../hooks/useOsType";
 import { useSettings } from "../../../hooks/useSettings";
 import { formatKeycaps, getKeycaps } from "../../../lib/utils/keyboard";
@@ -76,6 +77,7 @@ export const RouteCards: React.FC = () => {
   const { getSetting } = useSettings();
   const { currentModel, downloadProgress, loading } = useModelStore();
   const bangla = useBangla();
+  const english = useEnglish();
 
   const bindings = getSetting("bindings") ?? {};
   const hold = getSetting("push_to_talk") ?? false;
@@ -88,9 +90,11 @@ export const RouteCards: React.FC = () => {
 
   // A new user lands here while the first model is still downloading.
   const downloadingId = useEnglishDownloadId();
-  const englishNote =
-    loading || currentModel
-      ? t("settings.general.cards.english", { minutes: MAX_ENGLISH_MINUTES })
+  const minutes = MAX_ENGLISH_MINUTES;
+  const englishNote = english.online
+    ? t("settings.general.cards.englishOnline", { minutes })
+    : loading || currentModel
+      ? t("settings.general.cards.english", { minutes })
       : downloadingId
         ? t("settings.general.cards.englishDownloading", {
             percentage: Math.round(

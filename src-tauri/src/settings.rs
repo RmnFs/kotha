@@ -8,6 +8,7 @@ use tauri::AppHandle;
 use tauri_plugin_store::StoreExt;
 
 use crate::bangla_local::BanglaLocalModel;
+use crate::speech_language::SpeechLanguage;
 use crate::transcription_mode::{
     TRANSCRIBE_BANGLA_ROMANIZED_BINDING_ID, TRANSCRIBE_BINDING_ID,
     TRANSCRIBE_WITH_POST_PROCESS_BINDING_ID,
@@ -325,6 +326,17 @@ pub enum BanglaEngine {
     Online,
 }
 
+/// Where the English shortcuts turn speech into text.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum EnglishEngine {
+    /// `selected_model`, without the internet.
+    #[default]
+    OnDevice,
+    /// The service in `english_stt_provider_id`.
+    Online,
+}
+
 /// Transport used by the dedicated Bangla cloud-transcription route.
 /// Batch remains the default so existing users keep the current privacy
 /// contract: audio stays local until the recording is stopped.
@@ -503,6 +515,12 @@ pub struct AppSettings {
     pub post_process_prompts: Vec<LLMPrompt>,
     #[serde(default)]
     pub post_process_selected_prompt_id: Option<String>,
+    /// The only setting that decides whether English audio leaves this device.
+    #[serde(default)]
+    pub english_engine: EnglishEngine,
+    /// Uses the same key, and Deepgram the same address, as Bangla.
+    #[serde(default = "default_english_stt_provider_id")]
+    pub english_stt_provider_id: String,
     /// The only setting that decides whether Bangla audio leaves this device.
     #[serde(default = "bangla_engine_before_on_device")]
     pub bangla_engine: BanglaEngine,
@@ -709,6 +727,10 @@ fn default_bangla_stt_provider_id() -> String {
     OPENAI_BANGLA_STT_PROVIDER_ID.to_string()
 }
 
+fn default_english_stt_provider_id() -> String {
+    OPENAI_BANGLA_STT_PROVIDER_ID.to_string()
+}
+
 fn default_bangla_stt_endpoint() -> String {
     "https://api.deepgram.com/v1/listen".to_string()
 }
@@ -717,11 +739,21 @@ fn default_bangla_stt_api_keys() -> SecretMap {
     SecretMap(HashMap::from([("deepgram".to_string(), String::new())]))
 }
 
+fn default_stt_model(provider_id: &str) -> &'static str {
+    match provider_id {
+        DEEPGRAM_BANGLA_STT_PROVIDER_ID => "nova-3",
+        OPENAI_BANGLA_STT_PROVIDER_ID => "gpt-transcribe",
+        _ => "",
+    }
+}
+
 fn default_bangla_stt_models() -> HashMap<String, String> {
-    HashMap::from([
-        ("deepgram".to_string(), "nova-3".to_string()),
-        ("openai".to_string(), "gpt-transcribe".to_string()),
-    ])
+    [
+        DEEPGRAM_BANGLA_STT_PROVIDER_ID,
+        OPENAI_BANGLA_STT_PROVIDER_ID,
+    ]
+    .map(|id| (id.to_string(), default_stt_model(id).to_string()))
+    .into()
 }
 
 fn default_bangla_romanization_provider_id() -> String {
@@ -1124,6 +1156,8 @@ pub fn get_default_settings() -> AppSettings {
         post_process_models: default_post_process_models(),
         post_process_prompts: default_post_process_prompts(),
         post_process_selected_prompt_id: None,
+        english_engine: EnglishEngine::default(),
+        english_stt_provider_id: default_english_stt_provider_id(),
         bangla_engine: BanglaEngine::NotSet,
         bangla_local_model: BanglaLocalModel::default(),
         bangla_pending_model: None,
@@ -1167,14 +1201,37 @@ impl Default for AppSettings {
 }
 
 impl AppSettings {
-    /// Whether Bangla audio is sent while recording. Only Deepgram can do this,
-    /// so the saved mode is kept but ignored for other providers.
-    pub fn uses_bangla_streaming(&self) -> bool {
-        self.bangla_stt_provider_id == DEEPGRAM_BANGLA_STT_PROVIDER_ID
-            && self.bangla_stt_mode == BanglaSttMode::Streaming
+    /// The service that hears `language` when it runs online.
+    pub(crate) fn stt_provider_id(&self, language: SpeechLanguage) -> &str {
+        match language {
+            SpeechLanguage::English => &self.english_stt_provider_id,
+            SpeechLanguage::Bangla => &self.bangla_stt_provider_id,
+        }
     }
 
-    /// The key for a Bangla transcription provider, or "" if there is none.
+    /// The model `provider_id` uses for `language`. The user can change it for
+    /// Bangla only.
+    pub(crate) fn stt_model(&self, language: SpeechLanguage, provider_id: &str) -> &str {
+        let changed = match language {
+            SpeechLanguage::English => None,
+            SpeechLanguage::Bangla => self.bangla_stt_models.get(provider_id),
+        };
+        changed.map_or(default_stt_model(provider_id), String::as_str)
+    }
+
+    /// Whether audio is sent while the user is still talking. Only Deepgram can
+    /// do this: always for English, and for Bangla if the user chose it. The
+    /// saved Bangla mode is kept but ignored for other providers.
+    pub(crate) fn streams_audio(&self, language: SpeechLanguage) -> bool {
+        self.stt_provider_id(language) == DEEPGRAM_BANGLA_STT_PROVIDER_ID
+            && match language {
+                SpeechLanguage::English => true,
+                SpeechLanguage::Bangla => self.bangla_stt_mode == BanglaSttMode::Streaming,
+            }
+    }
+
+    /// The key for a transcription provider, or "" if there is none. Each
+    /// service has one key, for both English and Bangla.
     /// OpenAI has one key for transcription and Romanization, stored with the
     /// Romanization keys.
     pub fn bangla_stt_api_key(&self, provider_id: &str) -> &str {
@@ -1520,11 +1577,47 @@ mod tests {
         let mut settings = get_default_settings();
         settings.bangla_stt_provider_id = DEEPGRAM_BANGLA_STT_PROVIDER_ID.to_string();
         settings.bangla_stt_mode = BanglaSttMode::Streaming;
-        assert!(settings.uses_bangla_streaming());
+        assert!(settings.streams_audio(SpeechLanguage::Bangla));
 
         settings.bangla_stt_provider_id = OPENAI_BANGLA_STT_PROVIDER_ID.to_string();
-        assert!(!settings.uses_bangla_streaming());
+        assert!(!settings.streams_audio(SpeechLanguage::Bangla));
         assert_eq!(settings.bangla_stt_mode, BanglaSttMode::Streaming);
+
+        // English has no choice: Deepgram always streams and OpenAI never does.
+        settings.bangla_stt_mode = BanglaSttMode::Batch;
+        settings.english_stt_provider_id = DEEPGRAM_BANGLA_STT_PROVIDER_ID.to_string();
+        assert!(settings.streams_audio(SpeechLanguage::English));
+        settings.english_stt_provider_id = OPENAI_BANGLA_STT_PROVIDER_ID.to_string();
+        assert!(!settings.streams_audio(SpeechLanguage::English));
+    }
+
+    #[test]
+    fn english_stays_on_this_device_until_the_user_chooses_online() {
+        // A store from before the choice existed, with a key saved for Bangla.
+        let mut stored = default_settings_json();
+        let fields = stored.as_object_mut().unwrap();
+        fields.remove("english_engine");
+        fields.remove("english_stt_provider_id");
+        fields.insert("bangla_engine".into(), "online".into());
+        fields.insert(
+            "bangla_stt_api_keys".into(),
+            serde_json::json!({ "deepgram": "user-key" }),
+        );
+        let settings: AppSettings = serde_json::from_value(stored).unwrap();
+        assert_eq!(settings.english_engine, EnglishEngine::OnDevice);
+        assert_eq!(settings.english_stt_provider_id, "openai");
+    }
+
+    #[test]
+    fn a_changed_bangla_model_does_not_affect_english() {
+        let mut settings = get_default_settings();
+        settings
+            .bangla_stt_models
+            .insert("deepgram".into(), "my-model".into());
+        let model = |language, provider| settings.stt_model(language, provider);
+        assert_eq!(model(SpeechLanguage::Bangla, "deepgram"), "my-model");
+        assert_eq!(model(SpeechLanguage::English, "deepgram"), "nova-3");
+        assert_eq!(model(SpeechLanguage::English, "openai"), "gpt-transcribe");
     }
 
     #[test]

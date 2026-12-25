@@ -14,6 +14,7 @@ mod catalog;
 pub mod cli;
 mod clipboard;
 mod commands;
+mod english_online;
 mod helpers;
 mod input;
 mod llm_client;
@@ -312,8 +313,9 @@ fn initialize_core_logic(app_handle: &AppHandle) {
             }
             id if id.starts_with("model_select:") => {
                 let model_id = id.strip_prefix("model_select:").unwrap().to_string();
-                let current_model = settings::get_settings(app).selected_model;
-                if model_id == current_model {
+                let settings = settings::get_settings(app);
+                let on_device = settings.english_engine == settings::EnglishEngine::OnDevice;
+                if on_device && model_id == settings.selected_model {
                     return;
                 }
                 let app_clone = app.clone();
@@ -321,6 +323,10 @@ fn initialize_core_logic(app_handle: &AppHandle) {
                     match commands::models::switch_active_model(&app_clone, &model_id) {
                         Ok(()) => {
                             log::info!("Model switched to {} via tray.", model_id);
+                            if !on_device {
+                                let engine = settings::EnglishEngine::OnDevice;
+                                english_online::use_engine(&app_clone, engine);
+                            }
                         }
                         Err(e) => {
                             log::error!("Failed to switch model via tray: {}", e);
@@ -714,6 +720,8 @@ pub fn run(cli_args: CliArgs) {
             shortcut::change_auto_submit_setting,
             shortcut::change_auto_submit_key_setting,
             shortcut::change_post_process_enabled_setting,
+            shortcut::change_english_engine_setting,
+            shortcut::change_english_stt_provider_setting,
             shortcut::change_bangla_stt_provider_setting,
             shortcut::change_bangla_stt_endpoint_setting,
             shortcut::change_bangla_stt_api_key_setting,

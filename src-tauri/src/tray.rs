@@ -345,14 +345,19 @@ fn apply_tray_menu(app: &AppHandle) {
     // Build model submenu — label is the active model name
     let model_manager = app.state::<Arc<ModelManager>>();
     let models = model_manager.get_available_models();
-    let current_model_id = &settings.selected_model;
+    // Nothing is ticked while English runs online. Choosing a model then moves
+    // English back to this device.
+    let current_model_id = match settings.english_engine {
+        settings::EnglishEngine::OnDevice => settings.selected_model.as_str(),
+        settings::EnglishEngine::Online => "",
+    };
 
     let mut downloaded: Vec<_> = models.into_iter().filter(|m| m.is_downloaded).collect();
     downloaded.sort_by(|a, b| a.name.cmp(&b.name));
 
     let submenu_label = downloaded
         .iter()
-        .find(|m| m.id == *current_model_id)
+        .find(|m| m.id == current_model_id)
         .map(|m| m.name.clone())
         .unwrap_or_else(|| strings.model.clone());
 
@@ -361,7 +366,7 @@ fn apply_tray_menu(app: &AppHandle) {
             .expect("failed to create model submenu");
 
         for model in &downloaded {
-            let is_active = model.id == *current_model_id;
+            let is_active = model.id == current_model_id;
             let item_id = format!("model_select:{}", model.id);
             let item =
                 CheckMenuItem::with_id(app, &item_id, &model.name, true, is_active, None::<&str>)

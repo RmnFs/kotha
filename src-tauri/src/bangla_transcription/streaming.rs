@@ -1,12 +1,14 @@
-//! Lifecycle and audio routing for optional Bangla cloud streaming.
+//! Lifecycle and audio routing for sending speech while the user talks, for
+//! Bangla and English.
 //!
 //! The recorder calls [`BanglaStreamingManager::feed`] from its capture worker.
 //! That method must stay non-blocking: all WebSocket, PCM conversion, response
 //! parsing, and finalization work happens in the async Deepgram worker.
 
 use super::deepgram_streaming;
-use super::{BanglaSttError, BanglaTranscript, MAX_BANGLA_AUDIO_SAMPLES};
+use super::{BanglaSttError, BanglaTranscript};
 use crate::settings::{AppSettings, DEEPGRAM_BANGLA_STT_PROVIDER_ID};
+use crate::speech_language::SpeechLanguage;
 use log::debug;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -67,6 +69,7 @@ struct RunningSession {
     abort: watch::Sender<Option<AbortReason>>,
     result: oneshot::Receiver<Result<BanglaTranscript, StreamingFailure>>,
     accepted_samples: usize,
+    max_samples: usize,
 }
 
 enum ActiveSession {
@@ -74,13 +77,11 @@ enum ActiveSession {
     Failed(StreamingFailure),
 }
 
-fn bounded_frame_len(accepted_samples: usize, frame_len: usize) -> usize {
-    MAX_BANGLA_AUDIO_SAMPLES
-        .saturating_sub(accepted_samples)
-        .min(frame_len)
+fn bounded_frame_len(max_samples: usize, accepted_samples: usize, frame_len: usize) -> usize {
+    max_samples.saturating_sub(accepted_samples).min(frame_len)
 }
 
-/// Owns at most one Bangla streaming attempt. The transcription coordinator
+/// Owns at most one streaming attempt. The transcription coordinator
 /// already enforces one active recording, and this manager makes the same
 /// invariant explicit at the cloud boundary.
 pub(crate) struct BanglaStreamingManager {
@@ -101,23 +102,24 @@ impl BanglaStreamingManager {
     /// Start a provider session before capture begins. Configuration failures
     /// are retained as a terminal result so stop follows the normal error path
     /// without exposing credentials or configuration values.
-    pub(crate) fn start(&self, settings: &AppSettings) {
+    pub(crate) fn start(&self, settings: &AppSettings, language: SpeechLanguage) {
         self.cancel_active();
 
-        if settings.bangla_stt_provider_id != DEEPGRAM_BANGLA_STT_PROVIDER_ID {
+        if settings.stt_provider_id(language) != DEEPGRAM_BANGLA_STT_PROVIDER_ID {
             *self.active.lock().unwrap() = Some(ActiveSession::Failed(StreamingFailure::terminal(
                 BanglaSttError::UnsupportedProvider,
             )));
             return;
         }
 
-        let config = match deepgram_streaming::DeepgramStreamingConfig::from_settings(settings) {
-            Ok(config) => config,
-            Err(failure) => {
-                *self.active.lock().unwrap() = Some(ActiveSession::Failed(failure));
-                return;
-            }
-        };
+        let config =
+            match deepgram_streaming::DeepgramStreamingConfig::from_settings(settings, language) {
+                Ok(config) => config,
+                Err(failure) => {
+                    *self.active.lock().unwrap() = Some(ActiveSession::Failed(failure));
+                    return;
+                }
+            };
 
         let (command_tx, command_rx) = mpsc::channel(AUDIO_QUEUE_CAPACITY);
         let (abort_tx, abort_rx) = watch::channel(None);
@@ -132,6 +134,7 @@ impl BanglaStreamingManager {
             abort: abort_tx.clone(),
             result: result_rx,
             accepted_samples: 0,
+            max_samples: language.max_samples(),
         }));
         *self.abort.lock().unwrap() = Some(abort_tx);
         self.accepting_audio.store(true, Ordering::Release);
@@ -155,7 +158,8 @@ impl BanglaStreamingManager {
             return;
         };
 
-        let accepted_frame_len = bounded_frame_len(session.accepted_samples, frame.len());
+        let accepted_frame_len =
+            bounded_frame_len(session.max_samples, session.accepted_samples, frame.len());
         if accepted_frame_len == 0 {
             self.accepting_audio.store(false, Ordering::Release);
             return;
@@ -172,7 +176,7 @@ impl BanglaStreamingManager {
         {
             Ok(()) => {
                 session.accepted_samples = next_sample_count;
-                if next_sample_count == MAX_BANGLA_AUDIO_SAMPLES {
+                if next_sample_count == session.max_samples {
                     self.accepting_audio.store(false, Ordering::Release);
                 }
             }
@@ -201,7 +205,7 @@ impl BanglaStreamingManager {
                     Some(Err(StreamingFailure::from_abort(reason)))
                 } else {
                     if session.commands.send(StreamCommand::Finish).await.is_err() {
-                        debug!("Bangla streaming worker ended before finalization was queued");
+                        debug!("Streaming worker ended before finalization was queued");
                     }
 
                     match tokio::time::timeout(SESSION_RESULT_TIMEOUT, session.result).await {
@@ -263,7 +267,7 @@ mod tests {
         let manager = BanglaStreamingManager::new();
         let mut settings = get_default_settings();
         settings.bangla_stt_provider_id = DEEPGRAM_BANGLA_STT_PROVIDER_ID.into();
-        manager.start(&settings);
+        manager.start(&settings, SpeechLanguage::Bangla);
 
         let failure = manager
             .finish()
@@ -275,10 +279,13 @@ mod tests {
     }
 
     #[test]
-    fn frames_are_capped_without_crossing_the_two_minute_boundary() {
-        assert_eq!(bounded_frame_len(0, 480), 480);
-        assert_eq!(bounded_frame_len(MAX_BANGLA_AUDIO_SAMPLES - 100, 480), 100);
-        assert_eq!(bounded_frame_len(MAX_BANGLA_AUDIO_SAMPLES, 480), 0);
-        assert_eq!(bounded_frame_len(usize::MAX, 480), 0);
+    fn frames_are_capped_without_crossing_the_time_limit() {
+        for language in [SpeechLanguage::Bangla, SpeechLanguage::English] {
+            let max = language.max_samples();
+            assert_eq!(bounded_frame_len(max, 0, 480), 480);
+            assert_eq!(bounded_frame_len(max, max - 100, 480), 100);
+            assert_eq!(bounded_frame_len(max, max, 480), 0);
+            assert_eq!(bounded_frame_len(max, usize::MAX, 480), 0);
+        }
     }
 }

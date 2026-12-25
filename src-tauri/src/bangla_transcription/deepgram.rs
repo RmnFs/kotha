@@ -1,23 +1,22 @@
 //! Deepgram Nova-3 batch adapter.
 //!
 //! Contract (verified 2026-08): `POST /v1/listen` with `Authorization: Token
-//! <API key>`, binary `audio/wav`, `model=nova-3`, `language=bn`, and a result
+//! <API key>`, binary `audio/wav`, `model=nova-3`, `language`, and a result
 //! at `results.channels[0].alternatives[0].transcript`. Keep Deepgram-specific
 //! transport details here so a provider swap does not affect actions or audio.
 
 use super::{
     encode_wav, map_request_error, BanglaSttError, BanglaTranscript, BanglaTranscriptionProvider,
-    CancellationContext, RecordedAudio, TranscriptionFuture,
+    CancellationContext, RecordedAudio, TranscriptionFuture, CONNECT_TIMEOUT,
 };
 use crate::settings::{AppSettings, DEEPGRAM_BANGLA_STT_PROVIDER_ID as DEEPGRAM_PROVIDER_ID};
+use crate::speech_language::SpeechLanguage;
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::{StatusCode, Url};
 use serde::Deserialize;
 use std::time::Duration;
 
 const DEFAULT_DEEPGRAM_ENDPOINT: &str = "https://api.deepgram.com/v1/listen";
-const DEFAULT_DEEPGRAM_MODEL: &str = "nova-3";
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(45);
 
 pub(crate) struct DeepgramNova3Provider;
 
@@ -33,9 +32,9 @@ impl BanglaTranscriptionProvider for DeepgramNova3Provider {
                 return Err(BanglaSttError::Cancelled);
             }
 
-            let (url, api_key) = request_target(settings)?;
+            let (url, api_key) = request_target(settings, audio.language)?;
             let wav = encode_wav(&audio)?;
-            let client = deepgram_client(api_key)?;
+            let client = deepgram_client(api_key, audio.request_timeout())?;
 
             let response = client
                 .post(url)
@@ -66,7 +65,10 @@ impl BanglaTranscriptionProvider for DeepgramNova3Provider {
 
 /// The request URL and API key from settings. Also used to check the setup
 /// before recording, so it must not touch the network.
-pub(super) fn request_target(settings: &AppSettings) -> Result<(Url, &str), BanglaSttError> {
+pub(super) fn request_target(
+    settings: &AppSettings,
+    language: SpeechLanguage,
+) -> Result<(Url, &str), BanglaSttError> {
     let api_key = settings
         .bangla_stt_api_keys
         .get(DEEPGRAM_PROVIDER_ID)
@@ -83,20 +85,19 @@ pub(super) fn request_target(settings: &AppSettings) -> Result<(Url, &str), Bang
     } else {
         configured_endpoint
     };
-    let model = settings
-        .bangla_stt_models
-        .get(DEEPGRAM_PROVIDER_ID)
-        .map(String::as_str)
-        .unwrap_or(DEFAULT_DEEPGRAM_MODEL)
-        .trim();
+    let model = settings.stt_model(language, DEEPGRAM_PROVIDER_ID).trim();
     if model.is_empty() {
         return Err(BanglaSttError::MissingConfiguration);
     }
 
-    Ok((deepgram_url(endpoint, model)?, api_key))
+    Ok((deepgram_url(endpoint, model, language)?, api_key))
 }
 
-fn deepgram_url(endpoint: &str, model: &str) -> Result<Url, BanglaSttError> {
+fn deepgram_url(
+    endpoint: &str,
+    model: &str,
+    language: SpeechLanguage,
+) -> Result<Url, BanglaSttError> {
     let mut url = Url::parse(endpoint).map_err(|_| BanglaSttError::InvalidConfiguration)?;
     if !matches!(url.scheme(), "https" | "http") {
         return Err(BanglaSttError::InvalidConfiguration);
@@ -104,13 +105,13 @@ fn deepgram_url(endpoint: &str, model: &str) -> Result<Url, BanglaSttError> {
     {
         let mut query = url.query_pairs_mut();
         query.append_pair("model", model);
-        query.append_pair("language", "bn");
+        query.append_pair("language", language.code());
         query.append_pair("smart_format", "true");
     }
     Ok(url)
 }
 
-fn deepgram_client(api_key: &str) -> Result<reqwest::Client, BanglaSttError> {
+fn deepgram_client(api_key: &str, timeout: Duration) -> Result<reqwest::Client, BanglaSttError> {
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("audio/wav"));
     let auth = HeaderValue::from_str(&format!("Token {api_key}"))
@@ -118,8 +119,8 @@ fn deepgram_client(api_key: &str) -> Result<reqwest::Client, BanglaSttError> {
     headers.insert(AUTHORIZATION, auth);
     reqwest::Client::builder()
         .default_headers(headers)
-        .connect_timeout(REQUEST_TIMEOUT)
-        .timeout(REQUEST_TIMEOUT)
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(timeout)
         .build()
         .map_err(|_| BanglaSttError::Provider)
 }
@@ -172,12 +173,18 @@ mod tests {
     use tokio::net::TcpListener;
 
     #[test]
-    fn deepgram_url_includes_batch_bangla_parameters() {
-        let url = deepgram_url("https://api.deepgram.com/v1/listen", "nova-3").unwrap();
-        let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
-        assert_eq!(query["model"], "nova-3");
-        assert_eq!(query["language"], "bn");
-        assert_eq!(query["smart_format"], "true");
+    fn deepgram_url_includes_batch_parameters() {
+        for (language, code) in [
+            (SpeechLanguage::Bangla, "bn"),
+            (SpeechLanguage::English, "en"),
+        ] {
+            let url =
+                deepgram_url("https://api.deepgram.com/v1/listen", "nova-3", language).unwrap();
+            let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+            assert_eq!(query["model"], "nova-3");
+            assert_eq!(query["language"], code);
+            assert_eq!(query["smart_format"], "true");
+        }
     }
 
     #[test]
@@ -264,6 +271,7 @@ mod tests {
                     samples: vec![0.0; 160],
                     sample_rate: 16_000,
                     channels: 1,
+                    language: SpeechLanguage::Bangla,
                 },
                 &settings,
                 CancellationContext::new(|| false),

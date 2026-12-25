@@ -7,7 +7,11 @@ import {
   checkAccessibilityPermission,
   checkMicrophonePermission,
 } from "tauri-plugin-macos-permissions-api";
-import { ModelStateEvent, RecordingErrorEvent } from "./lib/types/events";
+import {
+  ModelStateEvent,
+  RecordingErrorEvent,
+  TranscriptionErrorEvent,
+} from "./lib/types/events";
 import "./App.css";
 import AccessibilityPermissions from "./components/AccessibilityPermissions";
 import SecureInputWarning from "./components/SecureInputWarning";
@@ -183,32 +187,39 @@ function App() {
 
   // Cloud STT failures use stable error codes rather than raw provider errors:
   // transport details can include private endpoint configuration or content.
+  // English sends these only when it runs online.
   useEffect(() => {
-    const unlisten = listen<{
-      error_type: string;
-      provider: string;
-      percentage: number | null;
-    }>("bangla-transcription-error", (event) => {
-      const { error_type, provider, percentage } = event.payload;
+    const showError = (
+      language: "bangla" | "english",
+      { error_type, provider, percentage }: TranscriptionErrorEvent,
+    ) => {
       const notReady = [
         "not_set_up",
         "local_model_missing",
         "local_model_downloading",
       ].includes(error_type);
       const show = notReady ? toast.info : toast.error;
-      show(t(`bangla.errors.${notReady ? "notReadyTitle" : "title"}`), {
-        description: t(`bangla.errors.${error_type}`, {
+      const service = t(`bangla.provider.${provider}`, {
+        defaultValue: provider,
+      });
+      show(t(`${language}.errors.${notReady ? "notReadyTitle" : "title"}`), {
+        description: t(`${language}.errors.${error_type}`, {
           percentage,
+          minutes: MAX_ENGLISH_MINUTES,
           context: provider,
-          service: t(`bangla.provider.${provider}`, {
-            defaultValue: provider,
-          }),
-          defaultValue: t("bangla.errors.provider"),
+          service,
+          defaultValue: t(`${language}.errors.provider`, { service }),
         }),
       });
-    });
+    };
+    const listeners = (["bangla", "english"] as const).map((language) =>
+      listen<TranscriptionErrorEvent>(
+        `${language}-transcription-error`,
+        (event) => showError(language, event.payload),
+      ),
+    );
     return () => {
-      unlisten.then((fn) => fn());
+      listeners.forEach((unlisten) => unlisten.then((fn) => fn()));
     };
   }, [t]);
 

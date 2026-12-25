@@ -7,10 +7,11 @@
 use crate::bangla_local::{self, BanglaLocalModel, BanglaScript, LocalModelState};
 use crate::bangla_romanization::{check_romanization_setup, RomanizationError};
 use crate::bangla_transcription::{
-    check_bangla_stt_setup, transcribe_bangla, BanglaSttError, BanglaTranscript,
-    CancellationContext, RecordedAudio,
+    check_stt_setup, transcribe_online, BanglaSttError, BanglaTranscript, CancellationContext,
+    RecordedAudio,
 };
 use crate::settings::{AppSettings, BanglaEngine};
+use crate::speech_language::SpeechLanguage;
 use tauri::AppHandle;
 
 /// Stands in for a service name in diagnostics and error events.
@@ -59,7 +60,7 @@ impl BanglaRoute {
 
     /// Whether audio is sent while the user is still talking.
     pub(crate) fn streams(self, settings: &AppSettings) -> bool {
-        self == Self::Online && settings.uses_bangla_streaming()
+        self == Self::Online && settings.streams_audio(SpeechLanguage::Bangla)
     }
 
     /// The script this route's transcript is in, before any online step.
@@ -103,7 +104,7 @@ pub(crate) fn ready_route(
 ) -> Result<BanglaRoute, BanglaSttError> {
     let route = BanglaRoute::chosen(settings)?;
     match route {
-        BanglaRoute::Online => check_bangla_stt_setup(settings)?,
+        BanglaRoute::Online => check_stt_setup(settings, SpeechLanguage::Bangla)?,
         BanglaRoute::OnDevice(_) => match bangla_local::model_state(app, settings) {
             LocalModelState::Ready => {}
             LocalModelState::Downloading { percentage } => {
@@ -126,7 +127,7 @@ pub(crate) async fn transcribe(
     cancellation: CancellationContext,
 ) -> Result<BanglaTranscript, BanglaSttError> {
     match route {
-        BanglaRoute::Online => transcribe_bangla(audio, settings, cancellation).await,
+        BanglaRoute::Online => transcribe_online(audio, settings, cancellation).await,
         BanglaRoute::OnDevice(model) => {
             let script = route.transcript_script(settings);
             bangla_local::transcribe(app, model, script, audio.samples).await

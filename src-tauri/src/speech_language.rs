@@ -18,6 +18,13 @@ pub enum SpeechLanguage {
 }
 
 impl SpeechLanguage {
+    pub(crate) const fn code(self) -> &'static str {
+        match self {
+            Self::English => "en",
+            Self::Bangla => "bn",
+        }
+    }
+
     const fn max_seconds(self) -> u32 {
         60 * match self {
             Self::English => MAX_ENGLISH_MINUTES,

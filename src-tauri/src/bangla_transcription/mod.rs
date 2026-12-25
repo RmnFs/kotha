@@ -1,10 +1,13 @@
-//! Provider-neutral transcription contracts for the Bangla shortcut.
+//! Provider-neutral contracts for transcribing online.
+//!
+//! Written for Bangla, hence the names. English uses it too when the user
+//! chooses an online service; [`RecordedAudio::language`] says which it is.
 //!
 //! The recording/action layer deals only in [`RecordedAudio`] and
 //! [`BanglaTranscript`]. Provider wire formats, authentication, response
 //! parsing, and provider-specific errors belong in their own adapter module.
-//! This keeps local English transcription fully separate and makes a future
-//! provider addition a contained change:
+//! This keeps local transcription fully separate and makes a future provider
+//! addition a contained change.
 //!
 //! The batch provider boundary lives here; the optional live route is owned by
 //! [`streaming`] and its provider-specific WebSocket adapter. Both routes
@@ -23,15 +26,23 @@ pub(crate) use streaming::BanglaStreamingManager;
 
 use crate::audio_toolkit::constants::WHISPER_SAMPLE_RATE;
 use crate::settings::{
-    AppSettings, BanglaSttMode, DEEPGRAM_BANGLA_STT_PROVIDER_ID, OPENAI_BANGLA_STT_PROVIDER_ID,
+    AppSettings, DEEPGRAM_BANGLA_STT_PROVIDER_ID, OPENAI_BANGLA_STT_PROVIDER_ID,
 };
 use crate::speech_language::SpeechLanguage;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
-pub(crate) const MAX_BANGLA_AUDIO_SAMPLES: usize = SpeechLanguage::Bangla.max_samples();
+/// How long to wait for a connection. The whole request has its own limit.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(45);
+/// OpenAI takes files up to 25 MB. A WAV has two bytes for each sample.
+const MAX_UPLOAD_BYTES: usize = 25_000_000;
+const _: () = assert!(
+    44 + 2 * SpeechLanguage::English.max_samples() <= MAX_UPLOAD_BYTES,
+    "OpenAI refuses recordings this long, so the English limit must be lower"
+);
 
 /// A completed capture ready for a batch provider. The recorder guarantees
 /// 16 kHz mono samples; the provider owns its transport encoding.
@@ -40,14 +51,18 @@ pub(crate) struct RecordedAudio {
     pub samples: Vec<f32>,
     pub sample_rate: u32,
     pub channels: u16,
+    pub language: SpeechLanguage,
 }
 
 impl RecordedAudio {
-    pub(crate) fn from_recorder(samples: Vec<f32>) -> Result<Self, BanglaSttError> {
+    pub(crate) fn from_recorder(
+        samples: Vec<f32>,
+        language: SpeechLanguage,
+    ) -> Result<Self, BanglaSttError> {
         if samples.is_empty() {
             return Err(BanglaSttError::EmptyAudio);
         }
-        if samples.len() > MAX_BANGLA_AUDIO_SAMPLES {
+        if samples.len() > language.max_samples() {
             return Err(BanglaSttError::AudioTooLong);
         }
 
@@ -55,7 +70,15 @@ impl RecordedAudio {
             samples,
             sample_rate: WHISPER_SAMPLE_RATE,
             channels: 1,
+            language,
         })
+    }
+
+    /// How long sending the recording and getting the text may take. Longer
+    /// recordings are bigger to send and take the service longer.
+    fn request_timeout(&self) -> Duration {
+        let length = Duration::from_secs(self.samples.len() as u64 / u64::from(self.sample_rate));
+        Duration::from_secs(45).max(length / 3)
     }
 }
 
@@ -222,26 +245,28 @@ fn map_request_error(error: reqwest::Error) -> BanglaSttError {
     }
 }
 
-/// Whether the selected provider and transport have everything a request
-/// needs. Reads settings only, so a wrong key is still found after recording.
-pub(crate) fn check_bangla_stt_setup(settings: &AppSettings) -> Result<(), BanglaSttError> {
-    match settings.bangla_stt_provider_id.as_str() {
-        DEEPGRAM_BANGLA_STT_PROVIDER_ID => match settings.bangla_stt_mode {
-            BanglaSttMode::Batch => deepgram::request_target(settings).map(|_| ()),
-            BanglaSttMode::Streaming => {
-                deepgram_streaming::DeepgramStreamingConfig::from_settings(settings)
-                    .map(|_| ())
-                    .map_err(|failure| failure.error)
-            }
-        },
-        OPENAI_BANGLA_STT_PROVIDER_ID => openai::credentials(settings).map(|_| ()),
+/// Whether the provider and transport selected for `language` have everything a
+/// request needs. Reads settings only, so a wrong key is still found after
+/// recording.
+pub(crate) fn check_stt_setup(
+    settings: &AppSettings,
+    language: SpeechLanguage,
+) -> Result<(), BanglaSttError> {
+    match settings.stt_provider_id(language) {
+        DEEPGRAM_BANGLA_STT_PROVIDER_ID if settings.streams_audio(language) => {
+            deepgram_streaming::DeepgramStreamingConfig::from_settings(settings, language)
+                .map(|_| ())
+                .map_err(|failure| failure.error)
+        }
+        DEEPGRAM_BANGLA_STT_PROVIDER_ID => deepgram::request_target(settings, language).map(|_| ()),
+        OPENAI_BANGLA_STT_PROVIDER_ID => openai::credentials(settings, language).map(|_| ()),
         _ => Err(BanglaSttError::UnsupportedProvider),
     }
 }
 
-/// Send a finished recording to the selected provider. A failure is returned,
-/// never retried with another provider or with local English inference.
-pub(crate) async fn transcribe_bangla(
+/// Send a finished recording to the provider selected for its language. A
+/// failure is returned, never retried with another provider or a local model.
+pub(crate) async fn transcribe_online(
     audio: RecordedAudio,
     settings: &AppSettings,
     cancellation: CancellationContext,
@@ -250,7 +275,7 @@ pub(crate) async fn transcribe_bangla(
         return Err(BanglaSttError::Cancelled);
     }
 
-    match settings.bangla_stt_provider_id.as_str() {
+    match settings.stt_provider_id(audio.language) {
         DEEPGRAM_BANGLA_STT_PROVIDER_ID => {
             deepgram::DeepgramNova3Provider
                 .transcribe(audio, settings, cancellation)
@@ -268,6 +293,7 @@ pub(crate) async fn transcribe_bangla(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::BanglaSttMode;
 
     #[test]
     fn stt_setup_is_checked_for_both_transports() {
@@ -278,24 +304,24 @@ mod tests {
             settings.bangla_stt_provider_id = DEEPGRAM_BANGLA_STT_PROVIDER_ID.into();
             settings.bangla_stt_mode = mode;
             assert_eq!(
-                check_bangla_stt_setup(&settings),
+                check_stt_setup(&settings, SpeechLanguage::Bangla),
                 Err(BanglaSttError::MissingConfiguration)
             );
 
             settings
                 .bangla_stt_api_keys
                 .insert("deepgram".into(), "test-key".into());
-            assert_eq!(check_bangla_stt_setup(&settings), Ok(()));
+            assert_eq!(check_stt_setup(&settings, SpeechLanguage::Bangla), Ok(()));
 
             settings.bangla_stt_endpoint = "not a url".into();
             assert_eq!(
-                check_bangla_stt_setup(&settings),
+                check_stt_setup(&settings, SpeechLanguage::Bangla),
                 Err(BanglaSttError::InvalidConfiguration)
             );
 
             settings.bangla_stt_provider_id = "unknown".into();
             assert_eq!(
-                check_bangla_stt_setup(&settings),
+                check_stt_setup(&settings, SpeechLanguage::Bangla),
                 Err(BanglaSttError::UnsupportedProvider)
             );
         }
@@ -307,6 +333,7 @@ mod tests {
             samples: vec![0.0, 1.0, -1.0],
             sample_rate: 16_000,
             channels: 1,
+            language: SpeechLanguage::Bangla,
         })
         .unwrap();
         assert_eq!(&bytes[..4], b"RIFF");
@@ -324,23 +351,60 @@ mod tests {
             settings.bangla_stt_mode = mode;
             settings.bangla_stt_endpoint = "not a url".into();
             assert_eq!(
-                check_bangla_stt_setup(&settings),
+                check_stt_setup(&settings, SpeechLanguage::Bangla),
                 Err(BanglaSttError::MissingConfiguration)
             );
             settings
                 .bangla_romanization_api_keys
                 .insert("openai".into(), "test-key".into());
-            assert_eq!(check_bangla_stt_setup(&settings), Ok(()));
+            assert_eq!(check_stt_setup(&settings, SpeechLanguage::Bangla), Ok(()));
         }
     }
 
     #[test]
-    fn recorder_audio_is_limited_to_two_minutes() {
-        assert!(RecordedAudio::from_recorder(vec![0.0; MAX_BANGLA_AUDIO_SAMPLES]).is_ok());
+    fn recorder_audio_is_limited_for_each_language() {
+        for language in [SpeechLanguage::Bangla, SpeechLanguage::English] {
+            let max = language.max_samples();
+            assert!(RecordedAudio::from_recorder(vec![0.0; max], language).is_ok());
+            assert_eq!(
+                RecordedAudio::from_recorder(vec![0.0; max + 1], language).unwrap_err(),
+                BanglaSttError::AudioTooLong
+            );
+        }
+    }
+
+    #[test]
+    fn longer_recordings_may_take_longer() {
+        let timeout = |seconds: usize| {
+            RecordedAudio {
+                samples: vec![0.0; seconds * 16_000],
+                sample_rate: 16_000,
+                channels: 1,
+                language: SpeechLanguage::English,
+            }
+            .request_timeout()
+            .as_secs()
+        };
+        assert_eq!(timeout(1), 45);
+        assert_eq!(timeout(2 * 60), 45);
+        assert_eq!(timeout(5 * 60), 100);
+    }
+
+    #[test]
+    fn english_uses_its_own_service_with_the_shared_key() {
+        let mut settings = crate::settings::get_default_settings();
+        settings.bangla_stt_provider_id = OPENAI_BANGLA_STT_PROVIDER_ID.into();
+        settings.english_stt_provider_id = DEEPGRAM_BANGLA_STT_PROVIDER_ID.into();
+        settings.set_bangla_stt_api_key("openai".into(), "test-key".into());
+        assert_eq!(check_stt_setup(&settings, SpeechLanguage::Bangla), Ok(()));
         assert_eq!(
-            RecordedAudio::from_recorder(vec![0.0; MAX_BANGLA_AUDIO_SAMPLES + 1]).unwrap_err(),
-            BanglaSttError::AudioTooLong
+            check_stt_setup(&settings, SpeechLanguage::English),
+            Err(BanglaSttError::MissingConfiguration)
         );
+        settings.set_bangla_stt_api_key("deepgram".into(), "test-key".into());
+        assert_eq!(check_stt_setup(&settings, SpeechLanguage::English), Ok(()));
+        settings.english_stt_provider_id = OPENAI_BANGLA_STT_PROVIDER_ID.into();
+        assert_eq!(check_stt_setup(&settings, SpeechLanguage::English), Ok(()));
     }
 
     #[test]

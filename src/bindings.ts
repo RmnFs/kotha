@@ -251,6 +251,29 @@ async changePostProcessEnabledSetting(enabled: boolean) : Promise<Result<null, s
 }
 },
 /**
+ * Run English on this device or online.
+ */
+async changeEnglishEngineSetting(engine: EnglishEngine) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_english_engine_setting", { engine }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Select the online service for English. Its key is saved with
+ * `change_bangla_stt_api_key_setting`, because both languages share it.
+ */
+async changeEnglishSttProviderSetting(providerId: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_english_stt_provider_setting", { providerId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Select the provider used only by the Bangla cloud-STT path. Adding a new
  * value here also requires registering its adapter in `bangla_transcription`;
  * this command never changes local-model or English LLM configuration.
@@ -1136,6 +1159,14 @@ whats_new_last_seen_version?: string; selected_model?: string; onboarding_comple
  */
 selected_channel?: number | null; clamshell_microphone?: string | null; selected_output_device?: string | null; translate_to_english?: boolean; selected_language?: string; overlay_position?: OverlayPosition; debug_mode?: boolean; log_level?: LogLevel; custom_words?: string[]; model_unload_timeout?: ModelUnloadTimeout; word_correction_threshold?: number; history_limit?: number; recording_retention_period?: RecordingRetentionPeriod; paste_method?: PasteMethod; clipboard_handling?: ClipboardHandling; auto_submit?: boolean; auto_submit_key?: AutoSubmitKey; post_process_enabled?: boolean; post_process_provider_id?: string; post_process_providers?: PostProcessProvider[]; post_process_api_keys?: SecretMap; post_process_models?: Partial<{ [key in string]: string }>; post_process_prompts?: LLMPrompt[]; post_process_selected_prompt_id?: string | null; 
 /**
+ * The only setting that decides whether English audio leaves this device.
+ */
+english_engine?: EnglishEngine; 
+/**
+ * Uses the same key, and Deepgram the same address, as Bangla.
+ */
+english_stt_provider_id?: string; 
+/**
  * The only setting that decides whether Bangla audio leaves this device.
  */
 bangla_engine?: BanglaEngine; bangla_local_model?: BanglaLocalModel; 
@@ -1250,6 +1281,18 @@ export type EngineType =
  * the file, so this one variant covers the whole transcribe-cpp family.
  */
 "TranscribeCpp" | "Parakeet" | "Moonshine" | "MoonshineStreaming" | "SenseVoice" | "GigaAM" | "Canary" | "Cohere"
+/**
+ * Where the English shortcuts turn speech into text.
+ */
+export type EnglishEngine = 
+/**
+ * `selected_model`, without the internet.
+ */
+"on_device" | 
+/**
+ * The service in `english_stt_provider_id`.
+ */
+"online"
 export type FnKeyAction = "do_nothing" | "change_input_source" | "show_emoji" | "start_dictation" | 
 /**
  * Never set by the user, or a value this version does not know. macOS

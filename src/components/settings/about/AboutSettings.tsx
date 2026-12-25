@@ -4,6 +4,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { commands } from "@/bindings";
 import { useBangla } from "@/hooks/useBangla";
+import { useEnglish } from "@/hooks/useEnglish";
 import { SettingsGroup } from "../../ui/SettingsGroup";
 import { SettingsPage } from "../../ui/SettingsPage";
 import { SettingContainer } from "../../ui/SettingContainer";
@@ -64,6 +65,7 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({
   const { t } = useTranslation();
   const { engine, onDevice, letters, usesLetterService, ...bangla } =
     useBangla();
+  const english = useEnglish();
   const [version, setVersion] = useState("");
   const credits = useRef<HTMLDivElement>(null);
 
@@ -107,8 +109,13 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({
       <SettingsGroup title={t("settings.about.groups.privacy")}>
         <InfoRow
           title={t("settings.general.languages.english")}
-          description={t("settings.about.privacy.english")}
-          value={t("settings.about.privacy.offline")}
+          description={t(
+            `settings.about.privacy.${english.online ? "englishOnline" : "english"}`,
+            { service: english.service },
+          )}
+          value={t(
+            `settings.about.privacy.${english.online ? "online" : "offline"}`,
+          )}
         />
         <InfoRow
           title={t("settings.general.languages.bangla")}

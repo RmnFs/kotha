@@ -10,9 +10,10 @@
 
 use super::{
     encode_wav, map_request_error, BanglaSttError, BanglaTranscript, BanglaTranscriptionProvider,
-    CancellationContext, RecordedAudio, TranscriptionFuture,
+    CancellationContext, RecordedAudio, TranscriptionFuture, CONNECT_TIMEOUT,
 };
 use crate::settings::{AppSettings, OPENAI_BANGLA_STT_PROVIDER_ID};
+use crate::speech_language::SpeechLanguage;
 use reqwest::header::{HeaderValue, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::StatusCode;
 use serde::Deserialize;
@@ -21,9 +22,6 @@ use std::hash::{BuildHasher, Hasher};
 use std::time::Duration;
 
 const TRANSCRIPTIONS_URL: &str = "https://api.openai.com/v1/audio/transcriptions";
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(45);
-/// Bangla speech with English words mixed in.
-const LANGUAGES: [&str; 2] = ["bn", "en"];
 
 pub(crate) struct OpenAiTranscribeProvider;
 
@@ -35,31 +33,40 @@ impl BanglaTranscriptionProvider for OpenAiTranscribeProvider {
         cancellation: CancellationContext,
     ) -> TranscriptionFuture<'a> {
         Box::pin(async move {
-            let (api_key, model) = credentials(settings)?;
+            let (api_key, model) = credentials(settings, audio.language)?;
+            let timeout = audio.request_timeout();
             request_transcript(
                 TRANSCRIPTIONS_URL,
                 api_key,
                 model,
                 audio,
                 cancellation,
-                REQUEST_TIMEOUT,
+                timeout,
             )
             .await
         })
     }
 }
 
+/// The languages to listen for. Bangla speech has English words mixed in.
+fn spoken_languages(language: SpeechLanguage) -> &'static [&'static str] {
+    match language {
+        SpeechLanguage::Bangla => &["bn", "en"],
+        SpeechLanguage::English => &["en"],
+    }
+}
+
 /// The API key and model from settings. Also used to check the setup before
 /// recording, so it must not touch the network.
-pub(super) fn credentials(settings: &AppSettings) -> Result<(&str, &str), BanglaSttError> {
+pub(super) fn credentials(
+    settings: &AppSettings,
+    language: SpeechLanguage,
+) -> Result<(&str, &str), BanglaSttError> {
     let api_key = settings
         .bangla_stt_api_key(OPENAI_BANGLA_STT_PROVIDER_ID)
         .trim();
     let model = settings
-        .bangla_stt_models
-        .get(OPENAI_BANGLA_STT_PROVIDER_ID)
-        .map(String::as_str)
-        .unwrap_or("")
+        .stt_model(language, OPENAI_BANGLA_STT_PROVIDER_ID)
         .trim();
     if api_key.is_empty() || model.is_empty() {
         return Err(BanglaSttError::MissingConfiguration);
@@ -84,10 +91,10 @@ async fn request_transcript(
     let mut auth = HeaderValue::from_str(&format!("Bearer {api_key}"))
         .map_err(|_| BanglaSttError::InvalidConfiguration)?;
     auth.set_sensitive(true);
-    let (content_type, body) = multipart_body(model, &encode_wav(&audio)?);
+    let (content_type, body) = multipart_body(model, audio.language, &encode_wav(&audio)?);
 
     let response = reqwest::Client::builder()
-        .connect_timeout(timeout)
+        .connect_timeout(CONNECT_TIMEOUT)
         .timeout(timeout)
         // A redirect could pass the recording on to another server.
         .redirect(reqwest::redirect::Policy::none())
@@ -125,7 +132,7 @@ async fn request_transcript(
 }
 
 /// The `Content-Type` value and the form itself.
-fn multipart_body(model: &str, wav: &[u8]) -> (String, Vec<u8>) {
+fn multipart_body(model: &str, language: SpeechLanguage, wav: &[u8]) -> (String, Vec<u8>) {
     // Random, so it will not appear inside the audio.
     let random = || RandomState::new().build_hasher().finish();
     let boundary = format!("kotha{:016x}{:016x}", random(), random());
@@ -139,7 +146,7 @@ fn multipart_body(model: &str, wav: &[u8]) -> (String, Vec<u8>) {
         );
     };
     add_field("model", model);
-    for language in LANGUAGES {
+    for language in spoken_languages(language) {
         add_field("languages[]", language);
     }
     body.extend_from_slice(
@@ -180,11 +187,14 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
 
+    const REQUEST_TIMEOUT: Duration = Duration::from_secs(45);
+
     fn audio() -> RecordedAudio {
         RecordedAudio {
             samples: vec![0.5; 160],
             sample_rate: 16_000,
             channels: 1,
+            language: SpeechLanguage::Bangla,
         }
     }
 
@@ -271,6 +281,14 @@ mod tests {
         assert!(text.contains("filename=\"recording.wav\"\r\nContent-Type: audio/wav\r\n\r\nRIFF"));
     }
 
+    #[test]
+    fn english_recordings_ask_for_english_only() {
+        let (_, form) = multipart_body("gpt-transcribe", SpeechLanguage::English, b"RIFF");
+        let form = String::from_utf8(form).unwrap();
+        assert_eq!(form.matches("name=\"languages[]\"").count(), 1);
+        assert!(form.contains("name=\"languages[]\"\r\n\r\nen\r\n"));
+    }
+
     #[tokio::test]
     async fn failures_are_mapped_and_sent_only_once() {
         for (status, error) in [
@@ -348,13 +366,18 @@ mod tests {
             .bangla_stt_api_keys
             .insert("deepgram".into(), "deepgram-key".into());
         assert_eq!(
-            credentials(&settings),
+            credentials(&settings, SpeechLanguage::Bangla),
             Err(BanglaSttError::MissingConfiguration)
         );
 
         settings
             .bangla_romanization_api_keys
             .insert("openai".into(), " openai-key ".into());
-        assert_eq!(credentials(&settings), Ok(("openai-key", "gpt-transcribe")));
+        for language in [SpeechLanguage::Bangla, SpeechLanguage::English] {
+            assert_eq!(
+                credentials(&settings, language),
+                Ok(("openai-key", "gpt-transcribe"))
+            );
+        }
     }
 }

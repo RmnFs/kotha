@@ -265,6 +265,7 @@
           "notSetUp": "Set it up in Models first."
         },
         "english": "Works offline, on this device. Up to {{minutes}} minutes.",
+        "englishOnline": "Needs internet. Up to {{minutes}} minutes.",
         "englishDownloading": "The model is still downloading: {{percentage}}%.",
         "englishNoModel": "Choose a model in Models first."
       },
@@ -315,7 +316,27 @@
           "description": "Looks again in the models folder and the Hugging Face cache.",
           "button": "Look again"
         },
-        "footer": "Runs on this device. Your voice is not sent anywhere. Up to {{minutes}} minutes for each recording.",
+        "engine": {
+          "title": "Run English",
+          "on_device": "On this device",
+          "online": "Online",
+          "description": {
+            "on_device": "No internet and no key needed.",
+            "online": "Needs internet and your own key."
+          }
+        },
+        "hearing": "Hearing English",
+        "service": {
+          "title": "Service",
+          "openai": "Your voice is sent after you stop.",
+          "deepgram": "Your voice is sent while you talk, so text comes sooner."
+        },
+        "keyDescription": "One {{service}} key for English and Bangla.",
+        "footer": {
+          "onDevice": "Runs on this device. Your voice is not sent anywhere. Up to {{minutes}} minutes for each recording.",
+          "online": "Needs internet. Your voice goes to {{service}}. Up to {{minutes}} minutes for each recording.",
+          "keyMissing": "English will not record until you add your {{service}} key."
+        },
         "missing": "Model missing",
         "downloading": "Downloading {{percentage}}%",
         "progress": "{{percentage}}% · {{speed}} MB/s"
@@ -755,6 +776,7 @@
       },
       "privacy": {
         "english": "Your voice stays on this device.",
+        "englishOnline": "Audio goes to {{service}}.",
         "offline": "Offline",
         "banglaOnDevice": "Your voice stays on this device.",
         "banglaOnDeviceThenService": "Your voice stays on this device. The text goes to {{service}}.",
@@ -795,6 +817,24 @@
     "recordingLimit": {
       "title": "{{minutes}}-minute recording limit reached",
       "description": "Kotha stopped recording and is writing what you said."
+    },
+    "errors": {
+      "title": "English Transcription Failed",
+      "save": "Failed to save the English settings.",
+      "missing_configuration": "Add your {{service}} key in Models, under English.",
+      "unsupported_provider": "Choose a service in Models, under English.",
+      "invalid_configuration": "Check the Deepgram address in Models, under বাংলা.",
+      "invalid_configuration_openai": "OpenAI does not offer the model Kotha uses to your account.",
+      "empty_audio": "No speech was recorded.",
+      "audio_too_long": "Online English takes recordings of up to {{minutes}} minutes.",
+      "offline": "Could not reach {{service}}. The recording is in History, so you can try again.",
+      "timeout": "{{service}} took too long. The recording is in History, so you can try again.",
+      "authentication": "{{service}} rejected the API key.",
+      "rate_limited": "{{service}} is rate limiting requests. Please try again shortly.",
+      "rate_limited_openai": "OpenAI limit or credit reached. Check your OpenAI balance, or try again shortly.",
+      "provider": "{{service}} could not transcribe this recording. It is in History, so you can try again.",
+      "malformed_response": "{{service}} sent an answer Kotha could not read. The recording is in History, so you can try again.",
+      "empty_transcript": "No speech was detected."
     }
   },
   "bangla": {

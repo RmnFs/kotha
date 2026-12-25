@@ -14,15 +14,17 @@ use crate::bangla_romanization::{
 };
 use crate::bangla_route::{self, BanglaRoute};
 use crate::bangla_transcription::{
-    BanglaStreamingManager, BanglaSttError, CancellationContext, RecordedAudio,
-    MAX_BANGLA_AUDIO_SAMPLES,
+    check_stt_setup, BanglaStreamingManager, BanglaSttError, CancellationContext, RecordedAudio,
 };
+use crate::english_online;
 use crate::managers::audio::AudioRecordingManager;
 use crate::managers::history::HistoryManager;
 use crate::managers::model::ModelManager;
 use crate::managers::transcription::StreamWorkKind;
 use crate::managers::transcription::TranscriptionManager;
-use crate::settings::{get_settings, AppSettings, OverlayStyle, APPLE_INTELLIGENCE_PROVIDER_ID};
+use crate::settings::{
+    get_settings, AppSettings, EnglishEngine, OverlayStyle, APPLE_INTELLIGENCE_PROVIDER_ID,
+};
 use crate::shortcut;
 use crate::speech_language::SpeechLanguage;
 use crate::transcription_mode::{
@@ -80,6 +82,9 @@ static BANGLA_RECORDING_START: Lazy<Mutex<Option<BanglaRecordingStart>>> =
 struct EnglishRecordingStart {
     session_id: u64,
     binding_id: String,
+    /// The settings an online recording started with, or `None` on this device.
+    /// Changing a setting while talking never sends the recording elsewhere.
+    online: Option<AppSettings>,
 }
 
 static ENGLISH_RECORDING_START: Mutex<Option<EnglishRecordingStart>> = Mutex::new(None);
@@ -108,7 +113,7 @@ struct RecordingErrorEvent {
 }
 
 #[derive(Clone, serde::Serialize)]
-struct BanglaTranscriptionErrorEvent {
+struct TranscriptionErrorEvent {
     error_type: String,
     /// Which service failed, so the message can name it.
     provider: String,
@@ -452,7 +457,7 @@ fn start_bangla_recording(app: &AppHandle, binding_id: &str) {
     if use_streaming {
         // Open the bounded route before capture begins. Frames can queue while
         // the WebSocket handshake completes without blocking the recorder.
-        bangla_streaming.start(&settings);
+        bangla_streaming.start(&settings, SpeechLanguage::Bangla);
     } else {
         bangla_streaming.cancel_active();
     }
@@ -735,7 +740,7 @@ fn stop_bangla_recording(
         // Scheduling, the recorder drain, and the trailing buffer can push a
         // recording slightly past the limit, however it was stopped. Preserve
         // the first two minutes rather than rejecting the entire recording.
-        samples.truncate(MAX_BANGLA_AUDIO_SAMPLES);
+        samples.truncate(SpeechLanguage::Bangla.max_samples());
         latency.recorder_stop_ms = recorder_stop_started_at.elapsed().as_millis();
         // The Bangla recorder is always 16 kHz mono. This duration is useful
         // context for comparing stage latency across recordings.
@@ -752,7 +757,7 @@ fn stop_bangla_recording(
         }
 
         let history_samples = samples.clone();
-        let audio = match RecordedAudio::from_recorder(samples) {
+        let audio = match RecordedAudio::from_recorder(samples, SpeechLanguage::Bangla) {
             Ok(audio) => audio,
             Err(error) => {
                 bangla_streaming.cancel_active();
@@ -1044,11 +1049,12 @@ pub(crate) async fn retranscribe_bangla(
     let never_cancelled = CancellationContext::new(|| false);
     let report = |error: BanglaSttError| {
         let route = BanglaRoute::chosen(&settings).unwrap_or(BanglaRoute::Online);
-        emit_bangla_transcription_error(app, error, &route.provider_id(&settings));
+        let provider_id = route.provider_id(&settings);
+        emit_transcription_error(app, SpeechLanguage::Bangla, error, &provider_id);
         error.event_code().to_string()
     };
     let route = bangla_route::ready_route(app, &settings).map_err(report)?;
-    let audio = RecordedAudio::from_recorder(samples).map_err(report)?;
+    let audio = RecordedAudio::from_recorder(samples, SpeechLanguage::Bangla).map_err(report)?;
     let raw_bangla =
         bangla_route::transcribe(app, route, audio, &settings, never_cancelled.clone())
             .await
@@ -1077,6 +1083,36 @@ pub(crate) async fn retranscribe_bangla(
             }
         }
     }
+}
+
+/// Transcribe a saved English recording again, for the History page, wherever
+/// English runs now.
+pub(crate) async fn retranscribe_english(
+    app: &AppHandle,
+    samples: Vec<f32>,
+) -> Result<String, String> {
+    let settings = get_settings(app);
+    if settings.english_engine == EnglishEngine::Online {
+        let result = match check_stt_setup(&settings, SpeechLanguage::English) {
+            Ok(()) => {
+                let never_cancelled = CancellationContext::new(|| false);
+                english_online::transcribe_recording(samples, &settings, never_cancelled).await
+            }
+            Err(error) => Err(error),
+        };
+        return result.map_err(|error| {
+            let provider_id = settings.stt_provider_id(SpeechLanguage::English);
+            emit_transcription_error(app, SpeechLanguage::English, error, provider_id);
+            error.event_code().to_string()
+        });
+    }
+
+    let tm = Arc::clone(&app.state::<Arc<TranscriptionManager>>());
+    tm.initiate_model_load();
+    tauri::async_runtime::spawn_blocking(move || tm.transcribe(samples))
+        .await
+        .map_err(|e| format!("Transcription task panicked: {}", e))?
+        .map_err(|e| e.to_string())
 }
 
 /// Paste on a worker thread. Pasting sleeps between steps, and a paste into
@@ -1200,20 +1236,46 @@ fn show_bangla_notice(app: &AppHandle, notice: BanglaNotice) {
 /// End a failed STT stage: tell the settings window, then show the notice, or
 /// just hide the overlay when the failure has no notice (cancellation).
 fn report_stt_failure(app: &AppHandle, error: BanglaSttError, provider_id: &str) {
-    emit_bangla_transcription_error(app, error, provider_id);
+    emit_transcription_error(app, SpeechLanguage::Bangla, error, provider_id);
     match stt_failure_notice(error, provider_id) {
         Some(notice) => show_bangla_notice(app, notice),
         None => utils::hide_recording_overlay(app),
     }
 }
 
-fn emit_bangla_transcription_error(app: &AppHandle, error: BanglaSttError, provider_id: &str) {
+/// The same for online English, without the setup warning in the menu bar,
+/// which is only about Bangla.
+fn report_english_failure(app: &AppHandle, error: BanglaSttError, provider_id: &str) {
+    emit_transcription_error(app, SpeechLanguage::English, error, provider_id);
+    match stt_failure_notice(error, provider_id) {
+        Some(notice) => utils::show_overlay_notice(
+            app,
+            notice.kind,
+            notice.message_key,
+            notice.percentage,
+            notice.duration,
+        ),
+        None => utils::hide_recording_overlay(app),
+    }
+}
+
+/// Tell the settings window why a recording could not be transcribed.
+fn emit_transcription_error(
+    app: &AppHandle,
+    language: SpeechLanguage,
+    error: BanglaSttError,
+    provider_id: &str,
+) {
     // Error variants are deliberately content-free. Do not add provider body,
     // API-key, audio, transcript, or endpoint details to this event or logs.
-    warn!("Bangla transcription failed: {}", error.event_code());
+    warn!("{language:?} transcription failed: {}", error.event_code());
+    let event = match language {
+        SpeechLanguage::English => "english-transcription-error",
+        SpeechLanguage::Bangla => "bangla-transcription-error",
+    };
     let _ = app.emit(
-        "bangla-transcription-error",
-        BanglaTranscriptionErrorEvent {
+        event,
+        TranscriptionErrorEvent {
             error_type: error.event_code().to_string(),
             provider: provider_id.to_string(),
             percentage: match error {
@@ -1590,7 +1652,7 @@ pub(crate) async fn process_transcription_output(
 
 impl ShortcutAction for TranscribeAction {
     fn start(&self, app: &AppHandle, binding_id: &str, _shortcut_str: &str) {
-        if !self.mode.uses_local_inference() {
+        if !self.mode.is_english() {
             start_bangla_recording(app, binding_id);
             return;
         }
@@ -1598,13 +1660,27 @@ impl ShortcutAction for TranscribeAction {
         let start_time = Instant::now();
         debug!("TranscribeAction::start called for binding: {}", binding_id);
 
+        let settings = get_settings(app);
+        let online = settings.english_engine == EnglishEngine::Online;
+        if online {
+            // Say what is missing now instead of after the user has talked.
+            if let Err(error) = check_stt_setup(&settings, SpeechLanguage::English) {
+                let provider_id = settings.stt_provider_id(SpeechLanguage::English);
+                report_english_failure(app, error, provider_id);
+                return;
+            }
+        }
+
         // Load model in the background
         let tm = app.state::<Arc<TranscriptionManager>>();
         let rm = app.state::<Arc<AudioRecordingManager>>();
+        let live = app.state::<Arc<BanglaStreamingManager>>();
 
         // Load ASR model and VAD model in parallel
         let kickoff_started = Instant::now();
-        tm.initiate_model_load();
+        if !online {
+            tm.initiate_model_load();
+        }
         let rm_clone = Arc::clone(&rm);
         std::thread::spawn(move || {
             if let Err(e) = rm_clone.preload_vad() {
@@ -1615,11 +1691,10 @@ impl ShortcutAction for TranscribeAction {
 
         // Don't open the mic if nothing can transcribe the recording; the load
         // kicked off above fails and reports why.
-        if !tm.is_model_loaded() {
-            let selected_model = get_settings(app).selected_model;
+        if !online && !tm.is_model_loaded() {
             if let Err(e) = app
                 .state::<Arc<ModelManager>>()
-                .get_model_path(&selected_model)
+                .get_model_path(&settings.selected_model)
             {
                 warn!("Not starting recording: no model can transcribe it ({})", e);
                 return;
@@ -1634,7 +1709,6 @@ impl ShortcutAction for TranscribeAction {
 
         // Get the microphone mode to determine audio feedback timing
         let plan_started = Instant::now();
-        let settings = get_settings(app);
         let is_always_on = settings.always_on_microphone;
 
         let selected_model_info = app
@@ -1644,19 +1718,27 @@ impl ShortcutAction for TranscribeAction {
         // Use the app-facing model capability as the single pre-recording source
         // for live streaming decisions. Unknown support is represented as false
         // until the model registry is updated by discovery or runtime load.
-        let model_supports_streaming = selected_model_info
-            .as_ref()
-            .map(|m| m.supports_streaming)
-            .unwrap_or(false);
+        let model_supports_streaming = !online
+            && selected_model_info
+                .as_ref()
+                .map(|m| m.supports_streaming)
+                .unwrap_or(false);
+        let sends_while_talking = online && settings.streams_audio(SpeechLanguage::English);
         let vad_policy = if !settings.vad_enabled {
             VadPolicy::Disabled
-        } else if model_supports_streaming {
+        } else if model_supports_streaming || sends_while_talking {
             VadPolicy::Streaming
         } else {
             VadPolicy::Offline
         };
         if model_supports_streaming {
             tm.start_stream();
+        }
+        if sends_while_talking {
+            // Audio waits in a queue until the connection is open.
+            live.start(&settings, SpeechLanguage::English);
+        } else {
+            live.cancel_active();
         }
         let plan_elapsed = plan_started.elapsed();
 
@@ -1734,6 +1816,7 @@ impl ShortcutAction for TranscribeAction {
             *ENGLISH_RECORDING_START.lock().unwrap() = Some(EnglishRecordingStart {
                 session_id,
                 binding_id: binding_id.clone(),
+                online: online.then(|| settings.clone()),
             });
             stop_at_deadline(
                 app,
@@ -1748,6 +1831,7 @@ impl ShortcutAction for TranscribeAction {
             // Starting failed (for example due to blocked microphone permissions).
             // Revert UI state so we don't stay stuck in the recording overlay.
             tm.cancel_stream();
+            live.cancel_active();
             utils::hide_recording_overlay(app);
             change_tray_icon(app, TrayIconState::Idle);
             if let Some(err) = recording_error {
@@ -1775,7 +1859,7 @@ impl ShortcutAction for TranscribeAction {
     }
 
     fn stop(&self, app: &AppHandle, binding_id: &str, _shortcut_str: &str) {
-        if !self.mode.uses_local_inference() {
+        if !self.mode.is_english() {
             let _ = stop_bangla_recording(app, binding_id, StopReason::HotkeyRelease, None);
             return;
         }
@@ -1799,6 +1883,7 @@ impl TranscribeAction {
             debug!("Ignoring a time limit for a recording that has ended: {binding_id}");
             return false;
         }
+        let online = recording_start.and_then(|recording| recording.online);
         let limit_reached = stop_reason == StopReason::LimitReached;
 
         // Unregister the cancel shortcut when transcription stops
@@ -1817,6 +1902,7 @@ impl TranscribeAction {
         let ah = app.clone();
         let rm = Arc::clone(&app.state::<Arc<AudioRecordingManager>>());
         let tm = Arc::clone(&app.state::<Arc<TranscriptionManager>>());
+        let live = Arc::clone(&app.state::<Arc<BanglaStreamingManager>>());
         let hm = Arc::clone(&app.state::<Arc<HistoryManager>>());
 
         change_tray_icon(app, TrayIconState::Transcribing);
@@ -1871,6 +1957,7 @@ impl TranscribeAction {
                 if rm.was_cancelled_since(cancel_generation) {
                     debug!("Transcription operation cancelled after recording stop");
                     tm.cancel_stream();
+                    live.cancel_active();
                     utils::hide_recording_overlay(&ah);
                     change_tray_icon(&ah, TrayIconState::Idle);
                     return;
@@ -1881,6 +1968,7 @@ impl TranscribeAction {
                     // Tear down any streaming worker so its channel doesn't leak
                     // and block the next start_stream.
                     tm.cancel_stream();
+                    live.cancel_active();
                     utils::hide_recording_overlay(&ah);
                     change_tray_icon(&ah, TrayIconState::Idle);
                 } else {
@@ -1898,16 +1986,39 @@ impl TranscribeAction {
                     // running, finalize it and use its text (all audio was already
                     // fed to the stream); otherwise batch-transcribe the samples.
                     let transcription_time = Instant::now();
-                    let transcription_result = match tm.finalize_stream() {
-                        // A finalized stream with usable text wins. An empty result
-                        // (no active stream, produced nothing, or a finalize error
-                        // after the engine was returned) falls back to a full batch
-                        // transcription of the same audio. A finalize timeout is
-                        // surfaced instead — the worker may still hold the engine,
-                        // so a batch fallback would contend with it.
-                        Ok(Some(text)) if !text.trim().is_empty() => Ok(text),
-                        Ok(_) => tm.transcribe(samples),
-                        Err(err) => Err(err),
+                    let transcription_result = if let Some(settings) = &online {
+                        let is_cancelled = {
+                            let rm = Arc::clone(&rm);
+                            move || rm.was_cancelled_since(cancel_generation)
+                        };
+                        let cancellation = CancellationContext::new(is_cancelled.clone());
+                        let result = complete_unless_cancelled(
+                            english_online::finish_recording(
+                                &live,
+                                samples,
+                                settings,
+                                cancellation,
+                            ),
+                            is_cancelled,
+                        )
+                        .await;
+                        // Dropping an unfinished wait leaves its connection open.
+                        live.cancel_active();
+                        result
+                            .unwrap_or(Err(BanglaSttError::Cancelled))
+                            .map_err(anyhow::Error::new)
+                    } else {
+                        match tm.finalize_stream() {
+                            // A finalized stream with usable text wins. An empty result
+                            // (no active stream, produced nothing, or a finalize error
+                            // after the engine was returned) falls back to a full batch
+                            // transcription of the same audio. A finalize timeout is
+                            // surfaced instead — the worker may still hold the engine,
+                            // so a batch fallback would contend with it.
+                            Ok(Some(text)) if !text.trim().is_empty() => Ok(text),
+                            Ok(_) => tm.transcribe(samples),
+                            Err(err) => Err(err),
+                        }
                     };
 
                     // Await WAV save and verify
@@ -2042,9 +2153,6 @@ impl TranscribeAction {
                             }
 
                             error!("Transcription failed: {}", err);
-                            // Surface the failure to the UI (toast). The full
-                            // message is also in kotha.log via the line above.
-                            let _ = ah.emit("transcription-error", err.to_string());
                             // Save entry with empty text so user can retry
                             if wav_saved {
                                 if let Err(save_err) = hm.save_entry(
@@ -2057,7 +2165,19 @@ impl TranscribeAction {
                                     error!("Failed to save failed history entry: {}", save_err);
                                 }
                             }
-                            utils::hide_recording_overlay(&ah);
+                            match (&online, err.downcast_ref::<BanglaSttError>()) {
+                                (Some(settings), Some(&error)) => {
+                                    let provider_id =
+                                        settings.stt_provider_id(SpeechLanguage::English);
+                                    report_english_failure(&ah, error, provider_id);
+                                }
+                                _ => {
+                                    // Surface the failure to the UI (toast). The full
+                                    // message is also in kotha.log via the line above.
+                                    let _ = ah.emit("transcription-error", err.to_string());
+                                    utils::hide_recording_overlay(&ah);
+                                }
+                            }
                             change_tray_icon(&ah, TrayIconState::Idle);
                         }
                     }
@@ -2066,6 +2186,7 @@ impl TranscribeAction {
                 debug!("No samples retrieved from recording stop");
                 // Tear down any streaming worker so its channel doesn't leak.
                 tm.cancel_stream();
+                live.cancel_active();
                 utils::hide_recording_overlay(&ah);
                 change_tray_icon(&ah, TrayIconState::Idle);
             }
@@ -2241,6 +2362,7 @@ mod tests {
         *ENGLISH_RECORDING_START.lock().unwrap() = Some(EnglishRecordingStart {
             session_id: 42,
             binding_id: "transcribe".to_string(),
+            online: None,
         });
         // The timers of an earlier recording and of another shortcut.
         assert!(take_english_recording_start("transcribe", Some(41)).is_none());

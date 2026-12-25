@@ -1078,15 +1078,41 @@ pub fn change_post_process_enabled_setting(app: AppHandle, enabled: bool) -> Res
     Ok(())
 }
 
-fn check_bangla_stt_provider(provider_id: &str) -> Result<(), String> {
+fn check_stt_provider(provider_id: &str) -> Result<(), String> {
     if matches!(
         provider_id,
         settings::DEEPGRAM_BANGLA_STT_PROVIDER_ID | settings::OPENAI_BANGLA_STT_PROVIDER_ID
     ) {
         Ok(())
     } else {
-        Err("Unsupported Bangla transcription provider".to_string())
+        Err("Unsupported transcription provider".to_string())
     }
+}
+
+/// Run English on this device or online.
+#[tauri::command]
+#[specta::specta]
+pub fn change_english_engine_setting(
+    app: AppHandle,
+    engine: settings::EnglishEngine,
+) -> Result<(), String> {
+    crate::english_online::use_engine(&app, engine);
+    Ok(())
+}
+
+/// Select the online service for English. Its key is saved with
+/// `change_bangla_stt_api_key_setting`, because both languages share it.
+#[tauri::command]
+#[specta::specta]
+pub fn change_english_stt_provider_setting(
+    app: AppHandle,
+    provider_id: String,
+) -> Result<(), String> {
+    check_stt_provider(&provider_id)?;
+    let mut settings = settings::get_settings(&app);
+    settings.english_stt_provider_id = provider_id;
+    settings::write_settings(&app, settings);
+    Ok(())
 }
 
 /// Select the provider used only by the Bangla cloud-STT path. Adding a new
@@ -1098,7 +1124,7 @@ pub fn change_bangla_stt_provider_setting(
     app: AppHandle,
     provider_id: String,
 ) -> Result<(), String> {
-    check_bangla_stt_provider(&provider_id)?;
+    check_stt_provider(&provider_id)?;
     let mut settings = settings::get_settings(&app);
     settings.bangla_stt_provider_id = provider_id;
     settings::write_settings(&app, settings);
@@ -1136,7 +1162,7 @@ pub fn change_bangla_stt_api_key_setting(
     provider_id: String,
     api_key: String,
 ) -> Result<(), String> {
-    check_bangla_stt_provider(&provider_id)?;
+    check_stt_provider(&provider_id)?;
     let mut settings = settings::get_settings(&app);
     settings.set_bangla_stt_api_key(provider_id, api_key);
     settings::write_settings(&app, settings);
@@ -1151,7 +1177,7 @@ pub fn change_bangla_stt_model_setting(
     provider_id: String,
     model: String,
 ) -> Result<(), String> {
-    check_bangla_stt_provider(&provider_id)?;
+    check_stt_provider(&provider_id)?;
     let model = model.trim();
     if model.is_empty() {
         return Err("Bangla transcription model cannot be empty".to_string());

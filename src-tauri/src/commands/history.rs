@@ -1,8 +1,5 @@
-use crate::actions::{process_transcription_output, retranscribe_bangla};
-use crate::managers::{
-    history::{HistoryManager, PaginatedHistory},
-    transcription::TranscriptionManager,
-};
+use crate::actions::{process_transcription_output, retranscribe_bangla, retranscribe_english};
+use crate::managers::history::{HistoryManager, PaginatedHistory};
 use std::sync::Arc;
 use tauri::{AppHandle, State};
 
@@ -64,7 +61,6 @@ pub async fn delete_history_entry(
 pub async fn retry_history_entry_transcription(
     app: AppHandle,
     history_manager: State<'_, Arc<HistoryManager>>,
-    transcription_manager: State<'_, Arc<TranscriptionManager>>,
     id: i64,
 ) -> Result<(), String> {
     let entry = history_manager
@@ -90,14 +86,7 @@ pub async fn retry_history_entry_transcription(
             .map_err(|e| e.to_string());
     }
 
-    transcription_manager.initiate_model_load();
-
-    let tm = Arc::clone(&transcription_manager);
-    let transcription = tauri::async_runtime::spawn_blocking(move || tm.transcribe(samples))
-        .await
-        .map_err(|e| format!("Transcription task panicked: {}", e))?
-        .map_err(|e| e.to_string())?;
-
+    let transcription = retranscribe_english(&app, samples).await?;
     if transcription.is_empty() {
         return Err("Recording contains no speech".to_string());
     }

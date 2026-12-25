@@ -2,8 +2,15 @@ import React, { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
-import { MAX_ENGLISH_MINUTES, type ModelInfo } from "@/bindings";
+import {
+  commands,
+  MAX_ENGLISH_MINUTES,
+  type EnglishEngine,
+  type ModelInfo,
+} from "@/bindings";
 import type { ModelCardStatus } from "@/components/onboarding";
+import { useBangla } from "@/hooks/useBangla";
+import { useEnglish } from "@/hooks/useEnglish";
 import { supportsLanguageCode } from "@/lib/constants/languages";
 import { formatModelSize } from "@/lib/utils/format";
 import {
@@ -13,9 +20,12 @@ import {
 import { useEnglishDownloadId, useModelStore } from "@/stores/modelStore";
 import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Input";
+import { SegmentedControl } from "../../ui/SegmentedControl";
 import { SettingContainer } from "../../ui/SettingContainer";
 import { SettingsGroup } from "../../ui/SettingsGroup";
 import { ModelUnloadTimeoutSetting } from "../ModelUnloadTimeout";
+import { useSave } from "./BanglaServices";
+import { EnglishService } from "./EnglishService";
 import { ModelOptions } from "./ModelOptions";
 import { ModelRow } from "./ModelRow";
 import { ModelSection } from "./ModelSection";
@@ -25,16 +35,25 @@ import { ModelSection } from "./ModelSection";
 const isLegacyModel = (model: ModelInfo): boolean =>
   typeof model.source === "object" && "Url" in model.source;
 
+const PLACES = ["on_device", "online"] as const;
+
 interface EnglishSectionProps {
   open: boolean;
   onToggle: () => void;
 }
 
+/**
+ * Where English runs, and what that needs: a model on this device, or the key
+ * of an online service.
+ */
 export const EnglishSection: React.FC<EnglishSectionProps> = ({
   open,
   onToggle,
 }) => {
   const { t } = useTranslation();
+  const save = useSave("english.errors.save");
+  const { online, service, keyMissing } = useEnglish();
+  const { onDevice: banglaOnDevice } = useBangla();
   const [showAll, setShowAll] = useState(false);
   const [query, setQuery] = useState("");
   const [switchingId, setSwitchingId] = useState<string | null>(null);
@@ -141,7 +160,7 @@ export const EnglishSection: React.FC<EnglishSectionProps> = ({
   };
 
   const downloadingId = useEnglishDownloadId();
-  const status = activeModel
+  const modelStatus = activeModel
     ? t("settings.models.ready")
     : downloadingId
       ? t("settings.models.english.downloading", {
@@ -150,89 +169,124 @@ export const EnglishSection: React.FC<EnglishSectionProps> = ({
           ),
         })
       : t("settings.models.english.missing");
+  const serviceStatus = keyMissing
+    ? t("settings.models.keyMissing", { service })
+    : t("settings.models.ready");
+  const modelName = activeModel
+    ? getTranslatedModelName(activeModel, t)
+    : t("settings.models.english.noModel");
+  const footerKey = !online ? "onDevice" : keyMissing ? "keyMissing" : "online";
 
   return (
     <ModelSection
       title={t("settings.general.languages.english")}
-      using={
-        activeModel
-          ? getTranslatedModelName(activeModel, t)
-          : t("settings.models.english.noModel")
-      }
-      status={status}
-      problem={!activeModel && !downloadingId}
-      footer={t("settings.models.english.footer", {
+      using={online ? service : modelName}
+      status={online ? serviceStatus : modelStatus}
+      problem={online ? keyMissing : !activeModel && !downloadingId}
+      footer={t(`settings.models.english.footer.${footerKey}`, {
         minutes: MAX_ENGLISH_MINUTES,
+        service,
       })}
       open={open}
       onToggle={onToggle}
     >
-      <SettingsGroup nested title={t("settings.models.english.model")}>
-        {showAll && (
-          <SettingContainer title={t("settings.models.english.find")}>
-            <Input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t("settings.models.english.findPlaceholder")}
-              aria-label={t("settings.models.english.find")}
-              className="min-h-9 w-60 max-w-full"
-            />
-          </SettingContainer>
-        )}
-        {visibleModels.map((model) => (
-          <ModelRow
-            key={model.id}
-            name={getTranslatedModelName(model, t)}
-            description={describe(model)}
-            status={statusOf(model)}
-            percentage={downloadProgress[model.id]?.percentage ?? 0}
-            speed={downloadStats[model.id]?.speed ?? 0}
-            onUse={() => void use(model.id)}
-            onDownload={() => void downloadModel(model.id)}
-            onCancel={() => void cancelDownload(model.id)}
-            onDelete={() => void remove(model)}
-          />
-        ))}
-        {visibleModels.length === 0 && (
-          <p className="border-b border-border py-3 text-base text-mid-gray">
-            {t("settings.models.english.noMatch")}
-          </p>
-        )}
-        {showAll && (
-          <SettingContainer
-            title={t("settings.models.english.rescan.title")}
-            description={t("settings.models.english.rescan.description")}
-          >
-            <Button
-              variant="secondary"
-              size="row"
-              disabled={isRescanning}
-              onClick={() => void rescanLocalModels()}
-            >
-              {t("settings.models.english.rescan.button")}
-            </Button>
-          </SettingContainer>
-        )}
+      <div className="flex flex-col">
         <SettingContainer
-          title={t("settings.models.english.all.title")}
-          description={t("settings.models.english.all.description")}
+          title={t("settings.models.english.engine.title")}
+          description={t(
+            `settings.models.english.engine.description.${online ? "online" : "on_device"}`,
+          )}
         >
-          <Button
-            variant="secondary"
-            size="row"
-            onClick={() => {
-              setShowAll(!showAll);
-              setQuery("");
-            }}
-          >
-            {t(`settings.models.english.all.${showAll ? "hide" : "show"}`)}
-          </Button>
+          <SegmentedControl
+            label={t("settings.models.english.engine.title")}
+            value={online ? "online" : "on_device"}
+            options={PLACES.map((value) => ({
+              value,
+              label: t(`settings.models.english.engine.${value}`),
+            }))}
+            onChange={(next) =>
+              void save(
+                commands.changeEnglishEngineSetting(next as EnglishEngine),
+              )
+            }
+          />
         </SettingContainer>
-      </SettingsGroup>
-      <SettingsGroup nested title={t("settings.models.english.memory")}>
-        <ModelUnloadTimeoutSetting />
-      </SettingsGroup>
-      {activeModel && <ModelOptions model={activeModel} />}
+      </div>
+      {online ? (
+        <EnglishService />
+      ) : (
+        <>
+          <SettingsGroup nested title={t("settings.models.english.model")}>
+            {showAll && (
+              <SettingContainer title={t("settings.models.english.find")}>
+                <Input
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={t("settings.models.english.findPlaceholder")}
+                  aria-label={t("settings.models.english.find")}
+                  className="min-h-9 w-60 max-w-full"
+                />
+              </SettingContainer>
+            )}
+            {visibleModels.map((model) => (
+              <ModelRow
+                key={model.id}
+                name={getTranslatedModelName(model, t)}
+                description={describe(model)}
+                status={statusOf(model)}
+                percentage={downloadProgress[model.id]?.percentage ?? 0}
+                speed={downloadStats[model.id]?.speed ?? 0}
+                onUse={() => void use(model.id)}
+                onDownload={() => void downloadModel(model.id)}
+                onCancel={() => void cancelDownload(model.id)}
+                onDelete={() => void remove(model)}
+              />
+            ))}
+            {visibleModels.length === 0 && (
+              <p className="border-b border-border py-3 text-base text-mid-gray">
+                {t("settings.models.english.noMatch")}
+              </p>
+            )}
+            {showAll && (
+              <SettingContainer
+                title={t("settings.models.english.rescan.title")}
+                description={t("settings.models.english.rescan.description")}
+              >
+                <Button
+                  variant="secondary"
+                  size="row"
+                  disabled={isRescanning}
+                  onClick={() => void rescanLocalModels()}
+                >
+                  {t("settings.models.english.rescan.button")}
+                </Button>
+              </SettingContainer>
+            )}
+            <SettingContainer
+              title={t("settings.models.english.all.title")}
+              description={t("settings.models.english.all.description")}
+            >
+              <Button
+                variant="secondary"
+                size="row"
+                onClick={() => {
+                  setShowAll(!showAll);
+                  setQuery("");
+                }}
+              >
+                {t(`settings.models.english.all.${showAll ? "hide" : "show"}`)}
+              </Button>
+            </SettingContainer>
+          </SettingsGroup>
+        </>
+      )}
+      {/* Also decides when the Bangla model is unloaded. */}
+      {(!online || banglaOnDevice) && (
+        <SettingsGroup nested title={t("settings.models.english.memory")}>
+          <ModelUnloadTimeoutSetting />
+        </SettingsGroup>
+      )}
+      {!online && activeModel && <ModelOptions model={activeModel} />}
     </ModelSection>
   );
 };
