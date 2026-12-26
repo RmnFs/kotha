@@ -479,10 +479,18 @@ pub fn create_recording_overlay(app_handle: &AppHandle) {
             }))
             .has_shadow(false)
             .transparent(true)
-            .no_activate(true)
             .corner_radius(0.0)
             .style_mask(StyleMask::empty().borderless().nonactivating_panel())
-            .with_window(|w| w.decorations(false).transparent(true).focusable(false))
+            // Hidden and unfocused, so creating it does not take focus. Not with
+            // the panel's `no_activate`: that takes Kotha out of the Dock for a
+            // moment, and at launch the Dock then kept a tiny icon or none.
+            .with_window(|w| {
+                w.decorations(false)
+                    .transparent(true)
+                    .focusable(false)
+                    .focused(false)
+                    .visible(false)
+            })
             .collection_behavior(
                 CollectionBehavior::new()
                     .can_join_all_spaces()

@@ -507,6 +507,8 @@ Closing the window only hides it (`lib.rs`, `WindowEvent::CloseRequested`). With
 
 On a MacBook with a notch, macOS can hide the menu bar icon behind it when the menu bar is full. The user then sees neither icon, and the tray menu and its warnings are out of reach, so never make the tray the only way to reach something. On 2026-12-17 the Dock also drew the icon at almost zero size after the setting was changed; `killall Dock` fixed it.
 
+Create the recording bar hidden and unfocused, never with the panel's `no_activate(true)`. That option takes Kotha out of the Dock and puts it back within about 0.01 s; at launch, that probably caused the tiny or missing Dock icon seen until 2026-12-26.
+
 The menu bar icon is drawn by macOS in its own color (a template image), except while recording, when the red wave has to show. `tray.rs::macos_menu_bar_theme` then picks the light or dark artwork from the look of the menu bar itself, because that can differ from both the system theme and Kotha's theme setting.
 
 **Tray threading:** every tray update goes through `tray.rs::update_on_main_thread`, which runs it as one step on the main thread and does not wait. Tauri's `TrayIcon` holds an `Rc` that its methods clone on the calling thread; on 2026-12-23, updates from several threads crashed Kotha inside `set_menu`. Never call a `TrayIcon` method from another thread. `change_tray_icon` stores the state at once, and each queued update reads the latest one.
