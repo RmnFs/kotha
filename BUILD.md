@@ -143,6 +143,18 @@ bun run format:check
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
+## Upgrading Tauri
+
+A new Tauri can compile on a Mac and still break Windows or Linux. Check these every time:
+
+- **JavaScript and Rust versions:** `@tauri-apps/api` and `tauri` must have the same major and minor version, and so must each plugin and its crate. The build stops otherwise.
+- **`windows` in `Cargo.toml`** must be the version Tauri uses, because `overlay.rs` passes window handles between them. Only a Windows build shows the mistake.
+- **`nsis/installer.nsi`** is our copy of Tauri's Windows installer script. Compare it with the one in the new `tauri-bundler` and take over the changes; its first lines name the version it is based on.
+- **`gtk` and `gtk-layer-shell`** (Linux) must match Tauri's `gtk`. Tauri 2.13 needs `gtk` 0.19, and `gtk-layer-shell` 0.8 only fits 0.18, so Kotha stays on 2.12 for now.
+- **Recording bar on Windows:** `set_windows_overlay_visible` in `overlay.rs` can go once a Tauri release contains [tao #1358](https://github.com/tauri-apps/tao/pull/1358).
+
+Afterwards, run **Build Windows** (below) and try the installer on a real PC.
+
 ## GitHub builds
 
 - `checks.yml` validates frontend build/lint/formatting and Rust tests. It runs only when started by hand.
