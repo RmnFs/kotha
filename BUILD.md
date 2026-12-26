@@ -240,11 +240,11 @@ gh api repos/RmnFs/kotha/releases/latest --jq '.assets[] | "\(.download_count) \
 Use a test copy with its own data and a throwaway key. Build the new version first, then the old one that looks for it on this Mac:
 
 ```bash
-bun run tauri signer generate --ci -p "" -w /tmp/test-update.key
+bun run tauri signer generate --ci -p test -w /tmp/test-update.key
 ```
 
 ```bash
-TAURI_SIGNING_PRIVATE_KEY=/tmp/test-update.key TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" APPLE_SIGNING_IDENTITY="Kotha Signing" \
+TAURI_SIGNING_PRIVATE_KEY=/tmp/test-update.key TAURI_SIGNING_PRIVATE_KEY_PASSWORD=test APPLE_SIGNING_IDENTITY="Kotha Signing" \
   bun run tauri build --bundles app --config src-tauri/tauri.release.conf.json \
   --config "{\"version\":\"9.9.9\",\"identifier\":\"rmn.kotha.test\",\"plugins\":{\"updater\":{\"pubkey\":\"$(cat /tmp/test-update.key.pub)\"}}}"
 ```
