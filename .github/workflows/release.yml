@@ -22,6 +22,26 @@ jobs:
           echo "Application version from tauri.conf.json: $VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      # Better now than after twenty minutes of building.
+      - name: Check that the keys are there
+        shell: bash
+        env:
+          MISSING: >-
+            ${{ secrets.APPLE_CERTIFICATE == '' && 'APPLE_CERTIFICATE' || '' }}
+            ${{ secrets.APPLE_CERTIFICATE_PASSWORD == '' && 'APPLE_CERTIFICATE_PASSWORD' || '' }}
+            ${{ secrets.KEYCHAIN_PASSWORD == '' && 'KEYCHAIN_PASSWORD' || '' }}
+            ${{ secrets.TAURI_SIGNING_PRIVATE_KEY == '' && 'TAURI_SIGNING_PRIVATE_KEY' || '' }}
+            ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD == '' && 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD' || '' }}
+        run: |
+          if [ -n "${MISSING// /}" ]; then
+            echo "::error::These secrets are missing: $MISSING"
+            exit 1
+          fi
+          if [ -z "$(jq -r '.plugins.updater.pubkey' src-tauri/tauri.conf.json)" ]; then
+            echo "::error::plugins.updater.pubkey in tauri.conf.json is empty"
+            exit 1
+          fi
+
       - name: Create Draft Release
         id: create-release
         uses: actions/github-script@v9
@@ -32,6 +52,7 @@ jobs:
               repo: context.repo.repo,
               tag_name: `v${{ steps.get-version.outputs.version }}`,
               name: `v${{ steps.get-version.outputs.version }}`,
+              target_commitish: context.sha,
               draft: true,
               prerelease: false,
               generate_release_notes: true
@@ -45,35 +66,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # build.yml can also build Intel Macs, Linux and Windows on ARM. BUILD.md
+        # says what each needs before it is released. Whatever is added here must
+        # also be added to scripts/ci/make_latest_json.py.
         include:
           - platform: "macos-26" # for Arm based macs (M1 and above). Uses macOS 26 for Apple Intelligence SDK.
             args: "--target aarch64-apple-darwin"
             target: "aarch64-apple-darwin"
-          - platform: "macos-latest" # for Intel based macs.
-            args: "--target x86_64-apple-darwin"
-            target: "x86_64-apple-darwin"
-          - platform: "ubuntu-22.04" # Build .deb on 22.04
-            args: "--bundles deb"
-            target: "x86_64-unknown-linux-gnu"
-          - platform: "ubuntu-24.04" # Build AppImage and RPM on 24.04
-            args: "--bundles appimage,rpm"
-            target: "x86_64-unknown-linux-gnu"
-          - platform: "ubuntu-24.04-arm" # Build for ARM64 Linux
-            args: "--bundles appimage,deb,rpm"
-            target: "aarch64-unknown-linux-gnu"
           - platform: "windows-latest"
             args: ""
             target: "x86_64-pc-windows-msvc"
-          - platform: "windows-11-arm" # for ARM64 Windows runner
-            args: "--target aarch64-pc-windows-msvc"
-            target: "aarch64-pc-windows-msvc"
 
     uses: ./.github/workflows/build.yml
     with:
       platform: ${{ matrix.platform }}
       target: ${{ matrix.target }}
       build-args: ${{ matrix.args }}
-      sign-binaries: false
+      sign-macos: true
+      make-updates: true
       asset-prefix: "kotha"
       upload-artifacts: false
       release-id: ${{ needs.create-release.outputs.release-id }}
@@ -81,3 +91,52 @@ jobs:
       # stale cached native lib can never be linked into a shipped artifact.
       no-cache: true
     secrets: inherit
+
+  # Kotha reads latest.json to find new versions. It is written only when every
+  # build is there and its signature fits the key inside the app.
+  latest-json:
+    permissions:
+      contents: write
+    needs: [create-release, publish-tauri]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE: repos/${{ github.repository }}/releases
+      RELEASE_ID: ${{ needs.create-release.outputs.release-id }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install minisign
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
+
+      - name: Download the files of the draft release
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir assets
+          gh api --paginate "$RELEASE/$RELEASE_ID/assets" --jq '.[] | "\(.id) \(.name)"' |
+            while read -r id name; do
+              if [ "$name" = "latest.json" ]; then
+                # Left by an earlier run of this job.
+                gh api --method DELETE "$RELEASE/assets/$id"
+              else
+                gh api -H "Accept: application/octet-stream" "$RELEASE/assets/$id" > "assets/$name"
+              fi
+            done
+          ls -l assets
+
+      - name: Check the files and write latest.json
+        run: >-
+          python3 scripts/ci/make_latest_json.py assets
+          --repository "${{ github.repository }}"
+          --output latest.json
+
+      - name: Add latest.json to the draft release
+        run: >-
+          gh api --method POST
+          -H "Content-Type: application/json"
+          "https://uploads.github.com/$RELEASE/$RELEASE_ID/assets?name=latest.json"
+          --input latest.json --jq .name

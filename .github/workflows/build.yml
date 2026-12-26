@@ -28,7 +28,18 @@ on:
         required: false
         type: boolean
         default: false
-      sign-binaries:
+      # Sign the Mac app with the self-made certificate.
+      sign-macos:
+        required: false
+        type: boolean
+        default: false
+      # Sign the Windows files through Azure. Kotha has no Azure account yet.
+      sign-windows:
+        required: false
+        type: boolean
+        default: false
+      # Also make the signed files that Kotha's Update button downloads.
+      make-updates:
         required: false
         type: boolean
         default: false
@@ -163,7 +174,7 @@ jobs:
           cache: true
 
       - name: Cache trusted-signing-cli
-        if: contains(inputs.platform, 'windows') && inputs.sign-binaries
+        if: contains(inputs.platform, 'windows') && inputs.sign-windows
         id: cache-tsc
         uses: actions/cache@v5
         with:
@@ -171,7 +182,7 @@ jobs:
           key: trusted-signing-cli-${{ env.TSC_VERSION }}-${{ runner.os }}-${{ runner.arch }}
 
       - name: Install trusted-signing-cli
-        if: contains(inputs.platform, 'windows') && inputs.sign-binaries && steps.cache-tsc.outputs.cache-hit != 'true'
+        if: contains(inputs.platform, 'windows') && inputs.sign-windows && steps.cache-tsc.outputs.cache-hit != 'true'
         run: cargo install trusted-signing-cli@${{ env.TSC_VERSION }}
 
       - name: Prepare Vulkan SDK for Ubuntu 24.04
@@ -217,29 +228,46 @@ jobs:
         if: ${{ inputs.target != '' && !contains(inputs.target, 'x86_64-unknown-linux-gnu') && !contains(inputs.target, 'aarch64-unknown-linux-gnu') && !contains(inputs.target, 'x86_64-pc-windows-msvc') }}
         run: rustup target add ${{ inputs.target }}
 
-      - name: import Apple Developer Certificate
-        if: contains(inputs.platform, 'macos') && inputs.sign-binaries
+      # The self-made "Kotha Signing" certificate, always the same one, so macOS
+      # keeps the microphone and accessibility permissions after an update. It is
+      # not from Apple, which rules out two usual ways: `find-identity -v` hides
+      # it, and Tauri refuses it in APPLE_CERTIFICATE.
+      - name: Import the Mac signing certificate
+        if: contains(inputs.platform, 'macos') && inputs.sign-macos
+        shell: bash
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
         run: |
-          echo $APPLE_CERTIFICATE | base64 --decode > certificate.p12
-          security create-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
-          security default-keychain -s build.keychain
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
-          security set-keychain-settings -t 3600 -u build.keychain
-          security import certificate.p12 -k build.keychain -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" build.keychain
-          security find-identity -v -p codesigning build.keychain
+          set -euo pipefail
+          CERTIFICATE="$RUNNER_TEMP/certificate.p12"
+          KEYCHAIN="$RUNNER_TEMP/kotha-signing.keychain-db"
+          trap 'rm -f "$CERTIFICATE"' EXIT
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$CERTIFICATE"
 
-      - name: verify certificate
-        if: contains(inputs.platform, 'macos') && inputs.sign-binaries
-        run: |
-          CERT_INFO=$(security find-identity -v -p codesigning build.keychain | grep "Developer ID Application")
-          CERT_ID=$(echo "$CERT_INFO" | awk -F'"' '{print $2}')
-          echo "CERT_ID=$CERT_ID" >> $GITHUB_ENV
-          echo "Certificate imported."
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          # Stay unlocked for the whole build.
+          security set-keychain-settings -u -t 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$CERTIFICATE" -k "$KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+
+          # codesign only finds certificates in keychains on the search list.
+          OTHERS=()
+          while IFS= read -r keychain; do
+            OTHERS+=("$keychain")
+          done < <(security list-keychains -d user | sed -E 's/^ *"//; s/"$//')
+          security list-keychains -d user -s "$KEYCHAIN" ${OTHERS[@]+"${OTHERS[@]}"}
+
+          IDENTITY="$(security find-identity -p codesigning "$KEYCHAIN" | awk -F'"' 'NF > 2 { print $2; exit }')"
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::APPLE_CERTIFICATE holds no code signing certificate with its key"
+            exit 1
+          fi
+          # Set only here. An empty value would replace the "-" in tauri.conf.json
+          # and break builds without a certificate.
+          echo "APPLE_SIGNING_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
 
       - name: Patch asset name pattern
         id: patch-release-name
@@ -515,18 +543,14 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          APPLE_ID: ${{ inputs.sign-binaries && secrets.APPLE_ID || '' }}
-          APPLE_ID_PASSWORD: ${{ inputs.sign-binaries && secrets.APPLE_ID_PASSWORD || '' }}
-          APPLE_PASSWORD: ${{ inputs.sign-binaries && secrets.APPLE_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ inputs.sign-binaries && secrets.APPLE_TEAM_ID || '' }}
-          APPLE_CERTIFICATE: ${{ inputs.sign-binaries && secrets.APPLE_CERTIFICATE || '' }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ inputs.sign-binaries && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
-          APPLE_SIGNING_IDENTITY: ${{ inputs.sign-binaries && env.CERT_ID || '' }}
-          AZURE_CLIENT_ID: ${{ inputs.sign-binaries && secrets.AZURE_CLIENT_ID || '' }}
-          AZURE_CLIENT_SECRET: ${{ inputs.sign-binaries && secrets.AZURE_CLIENT_SECRET || '' }}
-          AZURE_TENANT_ID: ${{ inputs.sign-binaries && secrets.AZURE_TENANT_ID || '' }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.sign-binaries && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.sign-binaries && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+          # No APPLE_* here, not even empty: Tauri only looks at whether they
+          # exist, and would import an empty certificate or ask Apple to notarize
+          # with an empty account. The step above sets APPLE_SIGNING_IDENTITY.
+          AZURE_CLIENT_ID: ${{ inputs.sign-windows && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ inputs.sign-windows && secrets.AZURE_CLIENT_SECRET || '' }}
+          AZURE_TENANT_ID: ${{ inputs.sign-windows && secrets.AZURE_TENANT_ID || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.make-updates && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.make-updates && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
           # The Vulkan loader and Wayland client library must come from the host
           # graphics stack. Bundling Ubuntu's copies ahead of the system libraries can
           # prevent a newer distro's Vulkan ICD or Mesa stack from loading.
@@ -542,7 +566,29 @@ jobs:
           releaseName: ${{ inputs.release-id && format('v{0}', steps.get-version.outputs.version) || '' }}
           releaseId: ${{ inputs.release-id }}
           assetNamePattern: ${{ steps.patch-release-name.outputs.platform }}
-          args: ${{ inputs.build-args }}
+          args: ${{ inputs.build-args }} ${{ inputs.make-updates && '--config src-tauri/tauri.release.conf.json' || '' }}
+          # release.yml writes latest.json once, after every build. Builds that
+          # run at the same time would overwrite each other's part.
+          includeUpdaterJson: false
+
+      - name: Verify the Mac signature
+        if: contains(inputs.platform, 'macos') && inputs.sign-macos
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUNDLE="src-tauri/target/${{ inputs.target }}/${{ steps.build-profile.outputs.profile }}/bundle/macos"
+          APP="$BUNDLE/Kotha.app"
+          # What the Update button installs, if this build made it.
+          if [ -f "$BUNDLE/Kotha.app.tar.gz" ]; then
+            tar xzf "$BUNDLE/Kotha.app.tar.gz" -C "$RUNNER_TEMP"
+            APP="$RUNNER_TEMP/Kotha.app"
+          fi
+          codesign --verify --deep --strict "$APP"
+          # macOS ties the permissions to this rule. A cdhash in it would be
+          # different for every build.
+          RULE="$(codesign -d -r- "$APP" 2>/dev/null)"
+          echo "$RULE"
+          grep -q 'identifier "rmn.kotha" and certificate' <<< "$RULE"
 
       # tauri-action uploads release assets before returning. All AppImage
       # filtering therefore happens inside linuxdeploy above; this verifies the
