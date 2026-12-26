@@ -81,11 +81,29 @@ Flex writes English letters by itself. SraVaani and the online services need Ope
 
 ## Get Kotha
 
-Versions you can download will be on the [Releases page](https://github.com/RmnFs/kotha/releases). They are not signed by Apple or Microsoft yet, so your computer will warn you when you open one.
+Download it from the [newest release](https://github.com/RmnFs/kotha/releases/latest). Kotha is free and does not pay Apple or Microsoft for a certificate, so your computer warns you the first time. Only download it from this page.
 
-From version 1.1.0 on, Kotha can update itself: open **About** and press **Check for updates**. Nothing is installed until you press **Update**.
+**Mac with an Apple chip (M1 or newer)**
 
-You can also build it yourself:
+1. Download the file that ends in `.dmg` and open it.
+2. Drag Kotha into **Applications**, then open it from there.
+3. macOS says it cannot check Kotha. Press **Done**.
+4. Open **System Settings → Privacy & Security**, scroll down and press **Open Anyway**.
+5. Kotha asks for the microphone, to hear you, and for Accessibility, to type for you. Allow both.
+
+There is no version for Macs with an Intel chip yet.
+
+**Windows (64-bit)**
+
+1. Download the file that ends in `-setup.exe` and open it.
+2. If Windows shows a blue warning, press **More info**, then **Run anyway**.
+3. If Kotha does not hear you, allow the microphone in the Windows privacy settings.
+
+When it starts, Kotha asks how you want to use Bangla and English. Running them on your own computer is free, but needs a download first: about 900 MB for Bangla.
+
+After that, Kotha can update itself: open **About** and press **Check for updates**. Nothing is installed until you press **Update**.
+
+### Build it yourself
 
 ```bash
 git clone https://github.com/RmnFs/kotha.git
