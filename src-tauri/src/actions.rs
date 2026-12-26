@@ -5,17 +5,19 @@ use crate::audio_toolkit::{is_microphone_access_denied, is_no_input_device_error
 use crate::bangla_diagnostics::{self, BanglaDiagnostic, BanglaDiagnosticOutcomeCategory};
 use crate::bangla_local::{BanglaLocalEngine, BanglaScript};
 use crate::bangla_notice::{
-    recording_start_notice, romanization_fallback_notice, romanization_setup_notice,
-    stt_failure_notice, BanglaNotice, PASTE_FAILED_COPIED_NOTICE, PASTE_FAILED_NOTICE,
+    english_failure_notice, recording_start_notice, romanization_fallback_notice,
+    romanization_setup_notice, stt_failure_notice, BanglaNotice, PASTE_FAILED_COPIED_NOTICE,
+    PASTE_FAILED_NOTICE,
 };
 use crate::bangla_romanization::{
     romanize_bangla, PreparedRomanization, RomanizationDiagnostics, RomanizationError,
     RomanizationInput,
 };
-use crate::bangla_route::{self, BanglaRoute};
+use crate::bangla_route::{self, BanglaRoute, ON_DEVICE_PROVIDER_ID};
 use crate::bangla_transcription::{
     check_stt_setup, BanglaStreamingManager, BanglaSttError, CancellationContext, RecordedAudio,
 };
+use crate::english_local;
 use crate::english_online;
 use crate::managers::audio::AudioRecordingManager;
 use crate::managers::history::HistoryManager;
@@ -1258,11 +1260,11 @@ fn report_stt_failure(app: &AppHandle, error: BanglaSttError, provider_id: &str)
     }
 }
 
-/// The same for online English, without the setup warning in the menu bar,
+/// The same for English, without the setup warning in the menu bar,
 /// which is only about Bangla.
 fn report_english_failure(app: &AppHandle, error: BanglaSttError, provider_id: &str) {
     emit_transcription_error(app, SpeechLanguage::English, error, provider_id);
-    match stt_failure_notice(error, provider_id) {
+    match english_failure_notice(error, provider_id) {
         Some(notice) => utils::show_overlay_notice(
             app,
             notice.kind,
@@ -1677,17 +1679,29 @@ impl ShortcutAction for TranscribeAction {
 
         let settings = get_settings(app);
         let online = settings.english_engine == EnglishEngine::Online;
-        if online {
-            // Say what is missing now instead of after the user has talked.
-            if let Err(error) = check_stt_setup(&settings, SpeechLanguage::English) {
-                let provider_id = settings.stt_provider_id(SpeechLanguage::English);
-                report_english_failure(app, error, provider_id);
-                return;
-            }
+        let tm = app.state::<Arc<TranscriptionManager>>();
+
+        // Say what is missing now instead of after the user has talked. The
+        // recording never moves to the other place by itself.
+        let (ready, provider_id) = if online {
+            (
+                check_stt_setup(&settings, SpeechLanguage::English),
+                settings.stt_provider_id(SpeechLanguage::English),
+            )
+        } else if tm.is_model_loaded() {
+            (Ok(()), ON_DEVICE_PROVIDER_ID)
+        } else {
+            (
+                english_local::check_ready(app, &settings),
+                ON_DEVICE_PROVIDER_ID,
+            )
+        };
+        if let Err(error) = ready {
+            report_english_failure(app, error, provider_id);
+            return;
         }
 
         // Load model in the background
-        let tm = app.state::<Arc<TranscriptionManager>>();
         let rm = app.state::<Arc<AudioRecordingManager>>();
         let live = app.state::<Arc<BanglaStreamingManager>>();
 
@@ -1703,18 +1717,6 @@ impl ShortcutAction for TranscribeAction {
             }
         });
         let kickoff_elapsed = kickoff_started.elapsed();
-
-        // Don't open the mic if nothing can transcribe the recording; the load
-        // kicked off above fails and reports why.
-        if !online && !tm.is_model_loaded() {
-            if let Err(e) = app
-                .state::<Arc<ModelManager>>()
-                .get_model_path(&settings.selected_model)
-            {
-                warn!("Not starting recording: no model can transcribe it ({})", e);
-                return;
-            }
-        }
 
         let binding_id = binding_id.to_string();
         RECORDING_SESSION.fetch_add(1, Ordering::SeqCst);

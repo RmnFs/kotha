@@ -35,7 +35,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ page, onOpen }) => {
       banglaProblem !== null &&
       banglaProblem !== "downloading" &&
       banglaProblem !== "notSetUp",
-    english: englishProblem !== null && englishProblem !== "downloading",
+    english:
+      englishProblem !== null &&
+      englishProblem !== "downloading" &&
+      englishProblem !== "notSetUp",
   };
 
   return (

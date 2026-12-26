@@ -326,6 +326,16 @@ pub enum BanglaEngine {
     Online,
 }
 
+/// The questions of the first-time setup, in order. Permissions are not one of
+/// them, because Kotha checks those at every start.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum OnboardingStep {
+    #[default]
+    Bangla,
+    English,
+}
+
 /// Where the English shortcuts turn speech into text.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
 #[serde(rename_all = "snake_case")]
@@ -385,6 +395,17 @@ impl DoubleTapFn {
                 Some(crate::transcription_mode::TRANSCRIBE_BANGLA_ROMANIZED_BINDING_ID)
             }
             Self::BanglaAndLocal => Some(crate::transcription_mode::TRANSCRIBE_BINDING_ID),
+        }
+    }
+}
+
+impl AppSettings {
+    /// Remember that a setup question was answered, whatever the answer was.
+    /// The last one finishes setup for good.
+    pub(crate) fn finish_onboarding_step(&mut self, step: OnboardingStep) {
+        match step {
+            OnboardingStep::Bangla => self.onboarding_step = OnboardingStep::English,
+            OnboardingStep::English => self.onboarding_completed = true,
         }
     }
 }
@@ -459,8 +480,15 @@ pub struct AppSettings {
     pub whats_new_last_seen_version: String,
     #[serde(default = "default_model")]
     pub selected_model: String,
+    /// The English model being downloaded. English switches to it when it is
+    /// ready, also after Kotha was closed meanwhile.
+    #[serde(default)]
+    pub english_pending_model: Option<String>,
     #[serde(default)]
     pub onboarding_completed: bool,
+    /// Where setup continues while `onboarding_completed` is false.
+    #[serde(default)]
+    pub onboarding_step: OnboardingStep,
     #[serde(default = "default_always_on_microphone")]
     pub always_on_microphone: bool,
     #[serde(default)]
@@ -1133,7 +1161,9 @@ pub fn get_default_settings() -> AppSettings {
         show_whats_new_on_update: default_show_whats_new_on_update(),
         whats_new_last_seen_version: default_whats_new_last_seen_version(),
         selected_model: "".to_string(),
+        english_pending_model: None,
         onboarding_completed: false,
+        onboarding_step: OnboardingStep::default(),
         always_on_microphone: false,
         selected_microphone: None,
         selected_channel: None,
@@ -1786,6 +1816,37 @@ mod tests {
         // An older version was opened once, but setup was never finished.
         let unfinished = migrated(serde_json::json!({ "onboarding_completed": false }));
         assert_eq!(unfinished.bangla_engine, BanglaEngine::NotSet);
+    }
+
+    #[test]
+    fn setup_continues_where_it_stopped_and_ends_after_english() {
+        let mut settings = get_default_settings();
+        assert_eq!(settings.onboarding_step, OnboardingStep::Bangla);
+
+        settings.finish_onboarding_step(OnboardingStep::Bangla);
+        // Kotha is closed and opened again.
+        let mut settings = migrated(serde_json::to_value(&settings).unwrap());
+        assert_eq!(settings.onboarding_step, OnboardingStep::English);
+        assert!(!settings.onboarding_completed);
+
+        // Skipping both still finishes setup, and sends nothing online.
+        settings.finish_onboarding_step(OnboardingStep::English);
+        let settings = migrated(serde_json::to_value(&settings).unwrap());
+        assert!(settings.onboarding_completed);
+        assert!(settings.selected_model.is_empty());
+        assert_eq!(settings.bangla_engine, BanglaEngine::NotSet);
+        assert_eq!(settings.english_engine, EnglishEngine::OnDevice);
+    }
+
+    #[test]
+    fn existing_users_never_see_setup_again() {
+        for stored in [
+            serde_json::json!({ "onboarding_completed": true, "selected_model": "" }),
+            // From before setup was remembered at all.
+            serde_json::json!({ "selected_model": "some-model" }),
+        ] {
+            assert!(migrated(stored).onboarding_completed);
+        }
     }
 
     #[test]

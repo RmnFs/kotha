@@ -14,6 +14,7 @@ mod catalog;
 pub mod cli;
 mod clipboard;
 mod commands;
+mod english_local;
 mod english_online;
 mod helpers;
 mod input;
@@ -361,6 +362,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     }
 
     bangla_local::resume_pending_download(app_handle);
+    english_local::resume_pending_download(app_handle);
 
     // Refresh tray menu when model state changes
     let app_handle_for_listener = app_handle.clone();
@@ -793,6 +795,7 @@ pub fn run(cli_args: CliArgs) {
             commands::models::get_transcription_model_status,
             commands::models::is_model_loading,
             commands::models::rescan_local_models,
+            commands::finish_onboarding_step,
             commands::bangla_local::get_bangla_models,
             commands::bangla_local::download_bangla_model,
             commands::bangla_local::cancel_bangla_download,

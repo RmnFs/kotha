@@ -1,7 +1,8 @@
+use crate::bangla_local::is_bangla_model;
+use crate::english_local;
 use crate::managers::model::{ModelInfo, ModelManager};
 use crate::managers::transcription::{ModelStateEvent, TranscriptionManager};
 use crate::settings::{get_settings, write_settings, ModelUnloadTimeout};
-use log::error;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -36,6 +37,8 @@ pub async fn rescan_local_models(
         .map_err(|e| e.to_string())
 }
 
+/// Start downloading an English model and return at once. English switches to
+/// it when it is ready. A failure is reported as `model-download-failed`.
 #[tauri::command]
 #[specta::specta]
 pub async fn download_model(
@@ -43,22 +46,14 @@ pub async fn download_model(
     model_manager: State<'_, Arc<ModelManager>>,
     model_id: String,
 ) -> Result<(), String> {
-    let result = model_manager
-        .download_model(&model_id)
-        .await
-        .map_err(|e| e.to_string());
-
-    if let Err(ref error) = result {
-        // Log as well as emit: the toast is transient, and failed downloads have
-        // historically been undiagnosable because logs showed nothing (#1579).
-        error!("Model download failed for {}: {}", model_id, error);
-        let _ = app_handle.emit(
-            "model-download-failed",
-            serde_json::json!({ "model_id": &model_id, "error": error }),
-        );
+    if is_bangla_model(&model_id) {
+        return Err(format!("{model_id} is a Bangla model"));
     }
-
-    result
+    if model_manager.get_model_info(&model_id).is_none() {
+        return Err(format!("Model not found: {model_id}"));
+    }
+    english_local::start_download(&app_handle, &model_id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -69,6 +64,8 @@ pub async fn delete_model(
     transcription_manager: State<'_, Arc<TranscriptionManager>>,
     model_id: String,
 ) -> Result<(), String> {
+    english_local::forget_download(&app_handle, &model_id);
+
     // If deleting the active model, unload it and clear the setting
     let settings = get_settings(&app_handle);
     if settings.selected_model == model_id {
@@ -93,7 +90,7 @@ pub async fn delete_model(
 /// unless the unload timeout is set to "Immediately" (in which case the model
 /// will be loaded on-demand during the next transcription).
 pub fn switch_active_model(app: &AppHandle, model_id: &str) -> Result<(), String> {
-    if crate::bangla_local::is_bangla_model(model_id) {
+    if is_bangla_model(model_id) {
         return Err(format!("{model_id} is a Bangla model"));
     }
 
@@ -119,15 +116,14 @@ pub fn switch_active_model(app: &AppHandle, model_id: &str) -> Result<(), String
     let settings = get_settings(app);
     let unload_timeout = settings.model_unload_timeout;
     let old_model = settings.selected_model.clone();
-    let old_onboarding_completed = settings.onboarding_completed;
 
     // Persist the new selection early so the frontend sees the correct model
     // when it reacts to events emitted by load_model.
     let mut settings = settings;
     settings.selected_model = model_id.to_string();
-    settings.onboarding_completed = true;
 
     write_settings(app, settings);
+    english_local::forget_stopped_download(app);
 
     // Skip eager loading if unload is set to "Immediately" — the model
     // will be loaded on-demand during the next transcription.
@@ -154,7 +150,6 @@ pub fn switch_active_model(app: &AppHandle, model_id: &str) -> Result<(), String
     if let Err(e) = transcription_manager.load_model(model_id) {
         let mut settings = get_settings(app);
         settings.selected_model = old_model;
-        settings.onboarding_completed = old_onboarding_completed;
         write_settings(app, settings);
         return Err(e.to_string());
     }
@@ -201,9 +196,11 @@ pub async fn is_model_loading(
 #[tauri::command]
 #[specta::specta]
 pub async fn cancel_download(
+    app_handle: AppHandle,
     model_manager: State<'_, Arc<ModelManager>>,
     model_id: String,
 ) -> Result<(), String> {
+    english_local::forget_download(&app_handle, &model_id);
     model_manager
         .cancel_download(&model_id)
         .map_err(|e| e.to_string())

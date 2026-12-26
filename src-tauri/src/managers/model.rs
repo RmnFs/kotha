@@ -376,6 +376,7 @@ fn local_caps(probe: &CapabilityProbe) -> LocalCaps {
 struct HfDownloadProgress {
     app_handle: AppHandle,
     model_id: String,
+    percentages: Arc<Mutex<HashMap<String, f64>>>,
     state: Arc<Mutex<HfProgressState>>,
 }
 
@@ -390,10 +391,15 @@ struct HfProgressState {
 }
 
 impl HfDownloadProgress {
-    fn new(app_handle: AppHandle, model_id: String) -> Self {
+    fn new(
+        app_handle: AppHandle,
+        model_id: String,
+        percentages: Arc<Mutex<HashMap<String, f64>>>,
+    ) -> Self {
         Self {
             app_handle,
             model_id,
+            percentages,
             state: Arc::new(Mutex::new(HfProgressState {
                 total: 0,
                 downloaded: 0,
@@ -414,6 +420,10 @@ impl HfDownloadProgress {
         } else {
             0.0
         };
+        self.percentages
+            .lock()
+            .unwrap()
+            .insert(self.model_id.clone(), percentage);
         let _ = self.app_handle.emit(
             "model-download-progress",
             &DownloadProgress {
@@ -515,6 +525,9 @@ pub struct ModelManager {
     models_dir: PathBuf,
     available_models: Mutex<HashMap<String, ModelInfo>>,
     cancel_flags: Arc<Mutex<HashMap<String, CancellationToken>>>,
+    /// How far each download last got. Read it through
+    /// [`Self::download_percentage`], which ignores finished ones.
+    percentages: Arc<Mutex<HashMap<String, f64>>>,
     extracting_models: Arc<Mutex<HashSet<String>>>,
     /// Single-flight guard for [`Self::rescan_local_models`] so concurrent
     /// refresh requests coalesce instead of scanning the disk in parallel.
@@ -1139,6 +1152,7 @@ impl ModelManager {
             models_dir,
             available_models: Mutex::new(available_models),
             cancel_flags: Arc::new(Mutex::new(HashMap::new())),
+            percentages: Arc::new(Mutex::new(HashMap::new())),
             extracting_models: Arc::new(Mutex::new(HashSet::new())),
             is_rescanning: Arc::new(AtomicBool::new(false)),
         };
@@ -1221,9 +1235,8 @@ impl ModelManager {
     /// The merge is additive: only new ids are inserted, so existing entries keep
     /// their values — including runtime-probed capabilities from
     /// [`Self::set_runtime_capabilities`]. It then runs [`Self::update_download_status`],
-    /// which recomputes disk-derived flags for *every* entry; a rescan racing an
-    /// in-flight download can briefly clear its `is_downloading`, but the download
-    /// continues and the event-driven UI self-corrects.
+    /// which recomputes disk-derived flags for *every* entry and leaves
+    /// running downloads alone.
     ///
     /// The disk walk and 64 KiB header probes run against a cloned snapshot
     /// *off-lock* so readers never block on I/O; only the brief merge takes the
@@ -1283,6 +1296,35 @@ impl ModelManager {
                 Transfer::Running
             }
         })
+    }
+
+    /// Progress of a running download, or `None` when there is none.
+    pub(crate) fn download_percentage(&self, model_id: &str) -> Option<u8> {
+        if self.transfer(model_id) != Some(Transfer::Running) {
+            return None;
+        }
+        let percentages = self.percentages.lock().unwrap();
+        let percentage = percentages.get(model_id).copied().unwrap_or(0.0);
+        // 100 would read as finished while the file is still being checked.
+        Some(percentage.min(99.0) as u8)
+    }
+
+    /// Claim a download, unless this model already has one. Two of them must
+    /// never write to the same file.
+    fn claim_transfer(&self, model_id: &str) -> Option<CancellationToken> {
+        use std::collections::hash_map::Entry;
+        match self
+            .cancel_flags
+            .lock()
+            .unwrap()
+            .entry(model_id.to_string())
+        {
+            Entry::Occupied(_) => None,
+            Entry::Vacant(entry) => {
+                self.percentages.lock().unwrap().remove(model_id);
+                Some(entry.insert(CancellationToken::new()).clone())
+            }
+        }
     }
 
     /// Size of this model's unfinished download, read from disk so it is
@@ -1407,34 +1449,42 @@ impl ModelManager {
     }
 
     fn update_download_status(&self) -> Result<()> {
-        // Snapshot in-flight download ids before taking the registry lock (the
-        // two locks are never nested) so a mid-download entry is never dropped.
-        let downloading_ids: HashSet<String> =
-            self.cancel_flags.lock().unwrap().keys().cloned().collect();
+        // Held together so no download can start or end in between. Nothing takes
+        // these two locks in the opposite order.
+        let downloads = self.cancel_flags.lock().unwrap();
         let mut models = self.available_models.lock().unwrap();
+        let extracting = self.extracting_models.lock().unwrap();
+        Self::refresh_status(&mut models, &downloads, &extracting, &self.models_dir);
+        Ok(())
+    }
+
+    /// Read from disk which models are there. `downloads` holds the running ones.
+    fn refresh_status(
+        models: &mut HashMap<String, ModelInfo>,
+        downloads: &HashMap<String, CancellationToken>,
+        extracting: &HashSet<String>,
+        models_dir: &Path,
+    ) {
         let mut vanished_alternates: Vec<String> = Vec::new();
 
         for model in models.values_mut() {
-            // A Bangla model can download while an English one finishes, which
-            // must not make it look stopped.
-            if is_bangla_model(&model.id) && downloading_ids.contains(&model.id) {
-                continue;
-            }
+            // Bangla and English can download at the same time. One that ends
+            // must not make the other look stopped.
+            model.is_downloading &= downloads.contains_key(&model.id);
             if let ModelSource::HuggingFace { repo_id, revision } = &model.source {
                 // A models-dir copy counts too: mirror-fallback downloads land
                 // there, and it makes manual drop-ins of catalog files work.
-                let local_path = self.models_dir.join(&model.filename);
-                let partial_path = self.models_dir.join(format!("{}.partial", &model.filename));
+                let local_path = models_dir.join(&model.filename);
+                let partial_path = models_dir.join(format!("{}.partial", &model.filename));
                 model.is_downloaded = hf_cached_path(repo_id, revision, &model.filename).is_some()
                     || local_path.exists();
-                model.is_downloading = false;
                 model.partial_size = partial_path.metadata().map(|m| m.len()).unwrap_or(0);
                 // Alternate-quant entries exist only because their file was
                 // discovered on disk — the catalog offers just the default
                 // quant, so they are never presented for download. When the
                 // file is gone, the entry goes with it.
                 if !model.is_downloaded
-                    && !downloading_ids.contains(&model.id)
+                    && !downloads.contains_key(&model.id)
                     && Self::is_catalog_alternate_quant(repo_id, &model.filename)
                 {
                     vanished_alternates.push(model.id.clone());
@@ -1443,25 +1493,19 @@ impl ModelManager {
             }
             if model.is_directory {
                 // For directory-based models, check if the directory exists
-                let model_path = self.models_dir.join(&model.filename);
-                let partial_path = self.models_dir.join(format!("{}.partial", &model.filename));
-                let extracting_path = self
-                    .models_dir
-                    .join(format!("{}.extracting", &model.filename));
+                let model_path = models_dir.join(&model.filename);
+                let partial_path = models_dir.join(format!("{}.partial", &model.filename));
+                let extracting_path = models_dir.join(format!("{}.extracting", &model.filename));
 
                 // Clean up any leftover .extracting directories from interrupted extractions
                 // But only if this model is NOT currently being extracted
-                let is_currently_extracting = {
-                    let extracting = self.extracting_models.lock().unwrap();
-                    extracting.contains(&model.id)
-                };
+                let is_currently_extracting = extracting.contains(&model.id);
                 if extracting_path.exists() && !is_currently_extracting {
                     warn!("Cleaning up interrupted extraction for model: {}", model.id);
                     let _ = fs::remove_dir_all(&extracting_path);
                 }
 
                 model.is_downloaded = model_path.exists() && model_path.is_dir();
-                model.is_downloading = false;
 
                 // Get partial file size if it exists (for the .tar.gz being downloaded)
                 if partial_path.exists() {
@@ -1471,11 +1515,10 @@ impl ModelManager {
                 }
             } else {
                 // For file-based models (existing logic)
-                let model_path = self.models_dir.join(&model.filename);
-                let partial_path = self.models_dir.join(format!("{}.partial", &model.filename));
+                let model_path = models_dir.join(&model.filename);
+                let partial_path = models_dir.join(format!("{}.partial", &model.filename));
 
                 model.is_downloaded = model_path.exists();
-                model.is_downloading = false;
 
                 // Get partial file size if it exists
                 if partial_path.exists() {
@@ -1489,8 +1532,6 @@ impl ModelManager {
         for id in vanished_alternates {
             models.remove(&id);
         }
-
-        Ok(())
     }
 
     /// Whether `filename` is a catalog-listed quant of `repo_id` other than
@@ -1919,20 +1960,18 @@ impl ModelManager {
             return Ok(());
         }
 
+        // Register a cancellation token so `cancel_download` can abort this
+        // transfer promptly. The guard removes it on every exit path.
+        let Some(cancel_token) = self.claim_transfer(&model_id) else {
+            return Ok(());
+        };
+
         // Mark downloading; the guard resets the flag on any error path.
         {
             let mut models = self.available_models.lock().unwrap();
             if let Some(model) = models.get_mut(&model_id) {
                 model.is_downloading = true;
             }
-        }
-
-        // Register a cancellation token so `cancel_download` can abort this
-        // transfer promptly. The guard removes it on every exit path.
-        let cancel_token = CancellationToken::new();
-        {
-            let mut flags = self.cancel_flags.lock().unwrap();
-            flags.insert(model_id.clone(), cancel_token.clone());
         }
 
         let mut cleanup = DownloadCleanup {
@@ -1985,7 +2024,11 @@ impl ModelManager {
                 RepoType::Model,
                 revision.clone(),
             ));
-            let progress = HfDownloadProgress::new(self.app_handle.clone(), model_id.clone());
+            let progress = HfDownloadProgress::new(
+                self.app_handle.clone(),
+                model_id.clone(),
+                Arc::clone(&self.percentages),
+            );
 
             // hf-hub has no internal timeouts, so a wedged connection would
             // otherwise hang this attempt forever and neither the retry loop
@@ -2152,8 +2195,8 @@ impl ModelManager {
         }
 
         cleanup.disarmed = true;
-        self.update_download_status()?;
         self.cancel_flags.lock().unwrap().remove(&model_id);
+        self.update_download_status()?;
         let _ = self.app_handle.emit("model-download-complete", &model_id);
         info!("HF model {} downloaded", model_id);
         Ok(())
@@ -2244,16 +2287,9 @@ impl ModelManager {
         }
 
         // Create cancellation token for this download
-        let cancel_token = CancellationToken::new();
-        {
-            let mut flags = self.cancel_flags.lock().unwrap();
-            // A Bangla download can be asked for from several places. Two of
-            // them must never write to the same file.
-            if bangla_model.is_some() && flags.contains_key(model_id) {
-                return Ok(());
-            }
-            flags.insert(model_id.to_string(), cancel_token.clone());
-        }
+        let Some(cancel_token) = self.claim_transfer(model_id) else {
+            return Ok(());
+        };
 
         // Mark as downloading
         {
@@ -2646,6 +2682,36 @@ mod tests {
     use super::*;
     use std::io::Write;
     use tempfile::TempDir;
+
+    #[test]
+    fn one_language_finishing_does_not_stop_the_other_download() {
+        let folder = TempDir::new().unwrap();
+        let model = |id: &str, is_downloading| {
+            let mut model = BanglaLocalModel::FlexSmall.to_model_info();
+            model.id = id.to_string();
+            model.filename = format!("{id}.gguf");
+            model.is_downloading = is_downloading;
+            (id.to_string(), model)
+        };
+        let mut models = HashMap::from([
+            model("finished", true),
+            model("running", true),
+            model("not-started", false),
+        ]);
+        File::create(folder.path().join("finished.gguf")).unwrap();
+        let downloads = HashMap::from([
+            ("running".to_string(), CancellationToken::new()),
+            // Claimed a moment ago, or cancelled and still closing its file.
+            ("not-started".to_string(), CancellationToken::new()),
+        ]);
+
+        ModelManager::refresh_status(&mut models, &downloads, &HashSet::new(), folder.path());
+
+        let state = |id: &str| (models[id].is_downloaded, models[id].is_downloading);
+        assert_eq!(state("finished"), (true, false));
+        assert_eq!(state("running"), (false, true));
+        assert_eq!(state("not-started"), (false, false));
+    }
 
     #[test]
     fn test_effective_language_accepts_chinese_script_intent_for_zh_capability() {

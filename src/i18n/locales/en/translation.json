@@ -21,17 +21,8 @@
     "needsAttention": "Needs attention"
   },
   "onboarding": {
-    "subtitle": "To get started, choose a transcription model",
-    "existingModelsTitle": "Compatible Models",
-    "downloadModelsTitle": "Available to Download",
-    "showAllModels": "Show all {{total}} models",
-    "showFewerModels": "Show fewer models",
     "recommended": "Recommended",
     "customModelDescription": "Not officially supported",
-    "modelCard": {
-      "accuracy": "accuracy",
-      "speed": "speed"
-    },
     "models": {
       "small": {
         "name": "Whisper Small",
@@ -98,9 +89,6 @@
         "description": "A large, slower, but very accurate multilingual model."
       }
     },
-    "errors": {
-      "selectModel": "Failed to select model"
-    },
     "permissions": {
       "title": "Permissions Required",
       "description": "Kotha needs a couple of permissions to work properly.",
@@ -125,40 +113,31 @@
       "title": "Do you want to type in Bangla?",
       "description": "You can change this later on the বাংলা page.",
       "on_device": {
-        "title": "On this device",
-        "description": "{{size}}, no key. Downloads while you use English."
+        "title": "On {{device}}",
+        "description": "{{size}}, no key. Downloads in the background."
       },
       "online": {
         "title": "Online",
-        "description": "Needs a key. You add it next."
+        "description": "Needs a key, which you add at the end."
       },
       "not_now": {
         "title": "Not now",
         "description": "Set it up later on the বাংলা page."
       }
-    }
-  },
-  "modelSelector": {
-    "custom": "Custom",
-    "legacy": "Legacy",
-    "streaming": "Streaming",
-    "active": "Active",
-    "switching": "Switching...",
-    "verifyingGeneric": "Verifying...",
-    "extractingGeneric": "Extracting...",
-    "downloading": "Downloading {{percentage}}%",
-    "deleteModel": "Delete {{modelName}}",
-    "downloadSpeed": "{{speed}} MB/s",
-    "cancel": "Cancel",
-    "cancelDownload": "Cancel download",
-    "capabilities": {
-      "languageSelection": "Supports multiple input languages",
-      "singleLanguage": "Supports this language only",
-      "languageCount": "{{total}} languages",
-      "languageOnly": "{{language}} only",
-      "translation": "Can translate to English",
-      "translate": "Translate",
-      "streaming": "Shows live transcription as you speak"
+    },
+    "english": {
+      "title": "Do you want to type in English?",
+      "description": "You can change this later on the English page.",
+      "onDevice": "On {{device}}, private and free. Downloads in the background.",
+      "downloaded": "Already downloaded.",
+      "online": {
+        "title": "Online",
+        "description": "Your voice goes to {{service}}. Needs a key, which you add next."
+      },
+      "not_now": {
+        "title": "Not now",
+        "description": "Set it up later on the English page."
+      }
     }
   },
   "settings": {
@@ -219,8 +198,9 @@
         "missing": "Needs a download.",
         "downloading": "Downloading, {{percentage}}%.",
         "keyMissing": "{{service}} key missing.",
-        "change": "Change",
-        "changeLabel": "Change {{language}}"
+        "settings": "Settings",
+        "setUp": "Set up",
+        "changeKeys": "Change the shortcut"
       },
       "keep": {
         "title": "Keep",
@@ -379,7 +359,13 @@
           "button": "Look again"
         }
       },
-      "deleteActiveConfirm": "Delete {{modelName}}? You are using it now, so English dictation will stop until you choose another model."
+      "deleteActiveConfirm": "Delete {{modelName}}? You are using it now, so English dictation will stop until you choose another model.",
+      "downloadFailed": {
+        "title": "English download stopped",
+        "interrupted": "Check your internet, then download it again on the English page. What you have so far is kept.",
+        "no_space": "There is not enough free space on this device.",
+        "corrupt": "The file arrived damaged and was deleted. Please download it again."
+      }
     },
     "shortcuts": {
       "fn": {
@@ -849,7 +835,11 @@
       "rate_limited_openai": "OpenAI limit or credit reached. Check your OpenAI balance, or try again shortly.",
       "provider": "{{service}} could not transcribe this recording. It is on the Home page, so you can try again.",
       "malformed_response": "{{service}} sent an answer Kotha could not read. The recording is on the Home page, so you can try again.",
-      "empty_transcript": "No speech was detected."
+      "empty_transcript": "No speech was detected.",
+      "notReadyTitle": "English is not ready yet",
+      "not_set_up": "Choose how English works on the English page.",
+      "local_model_missing": "Download a model on the English page.",
+      "local_model_downloading": "The English model is still downloading: {{percentage}}%."
     }
   },
   "bangla": {
@@ -1062,6 +1052,9 @@
       "local_model_missing": "Download Bangla in Kotha first",
       "local_model_downloading": "Bangla is downloading · {{percentage}}%",
       "local_model_load": "Bangla model won't open",
+      "english_not_set_up": "Set up English in Kotha first",
+      "english_model_missing": "Download English in Kotha first",
+      "english_model_downloading": "English is downloading · {{percentage}}%",
       "local_engine": "Bangla failed · nothing pasted",
       "recording_too_long": "Recording too long",
       "fallback_key_missing": "Pasted Bangla · LLM key missing",

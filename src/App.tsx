@@ -15,10 +15,10 @@ import {
 import "./App.css";
 import AccessibilityPermissions from "./components/AccessibilityPermissions";
 import SecureInputWarning from "./components/SecureInputWarning";
-import Onboarding, {
+import {
   AccessibilityOnboarding,
   BanglaOnboarding,
-  type BanglaChoice,
+  EnglishOnboarding,
 } from "./components/onboarding";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { isPage, Sidebar, type Page } from "./components/Sidebar";
@@ -33,11 +33,14 @@ import {
 } from "./components/settings";
 import { WhatsNewGate } from "./components/whats-new";
 import { useSettings } from "./hooks/useSettings";
-import { useAutoSelectDownloadedModel } from "./hooks/useAutoSelectDownloadedModel";
 import { useSettingsStore } from "./stores/settingsStore";
-import { commands, MAX_ENGLISH_MINUTES } from "@/bindings";
+import {
+  commands,
+  MAX_ENGLISH_MINUTES,
+  type OnboardingStep as SetupQuestion,
+} from "@/bindings";
 
-type OnboardingStep = "accessibility" | "model" | "bangla" | "done";
+type OnboardingStep = "accessibility" | SetupQuestion | "done";
 
 function App() {
   const { t } = useTranslation();
@@ -45,8 +48,10 @@ function App() {
     null,
   );
   // Track if this is a returning user who just needs to grant permissions
-  // (vs a new user who needs full onboarding including model selection)
+  // (vs a new user who needs full onboarding including both languages)
   const [isReturningUser, setIsReturningUser] = useState(false);
+  // The first question that was not answered yet, also from an earlier start.
+  const [firstQuestion, setFirstQuestion] = useState<SetupQuestion>("bangla");
   const [openPage, setOpenPage] = useState<Page>("home");
   // About was opened from "Model credits", so it starts at the credits.
   const [showCredits, setShowCredits] = useState(false);
@@ -58,7 +63,6 @@ function App() {
     (state) => state.refreshOutputDevices,
   );
   const hasCompletedPostOnboardingInit = useRef(false);
-  useAutoSelectDownloadedModel(onboardingStep === "done");
 
   useEffect(() => {
     checkOnboardingStatus();
@@ -323,6 +327,9 @@ function App() {
       } else {
         // New user - start full onboarding
         setIsReturningUser(false);
+        if (settingsResult.status === "ok") {
+          setFirstQuestion(settingsResult.data.onboarding_step ?? "bangla");
+        }
         setOnboardingStep("accessibility");
       }
     } catch (error) {
@@ -332,21 +339,20 @@ function App() {
   };
 
   const handleAccessibilityComplete = () => {
-    // Returning users already have models, skip to main app
-    // New users need to select a model
+    // Returning users skip to the main app; new users get the questions.
     // That screen can report completion more than once, a little late, which
     // must not bring back a step the user has already finished.
     setOnboardingStep((step) =>
-      step === "accessibility" ? (isReturningUser ? "done" : "model") : step,
+      step === "accessibility"
+        ? isReturningUser
+          ? "done"
+          : firstQuestion
+        : step,
     );
   };
 
-  // The English model is ready, so the Bangla download cannot slow it down.
-  const handleModelSelected = () => setOnboardingStep("bangla");
-
-  const handleBanglaChosen = (choice: BanglaChoice) => {
-    // Online still needs a key, so go straight to where it is added.
-    if (choice === "online") setOpenPage("bangla");
+  const handleEnglishChosen = (page: Page) => {
+    setOpenPage(page);
     setOnboardingStep("done");
   };
 
@@ -385,10 +391,12 @@ function App() {
     content = (
       <AccessibilityOnboarding onComplete={handleAccessibilityComplete} />
     );
-  } else if (onboardingStep === "model") {
-    content = <Onboarding onModelSelected={handleModelSelected} />;
   } else if (onboardingStep === "bangla") {
-    content = <BanglaOnboarding onComplete={handleBanglaChosen} />;
+    content = (
+      <BanglaOnboarding onComplete={() => setOnboardingStep("english")} />
+    );
+  } else if (onboardingStep === "english") {
+    content = <EnglishOnboarding onComplete={handleEnglishChosen} />;
   } else {
     // Debug can be turned off while it is open.
     const page =

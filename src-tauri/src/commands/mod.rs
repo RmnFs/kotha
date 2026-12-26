@@ -4,7 +4,7 @@ pub mod history;
 pub mod models;
 pub mod transcription;
 
-use crate::settings::{get_settings, write_settings, AppSettings, LogLevel};
+use crate::settings::{get_settings, write_settings, AppSettings, LogLevel, OnboardingStep};
 use crate::utils::cancel_current_operation;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
@@ -160,6 +160,15 @@ pub fn initialize_enigo(app: AppHandle) -> Result<(), String> {
             Err(format!("Failed to initialize input system: {}", e))
         }
     }
+}
+
+/// Remember that a question of the first-time setup was answered or skipped.
+#[specta::specta]
+#[tauri::command]
+pub fn finish_onboarding_step(app: AppHandle, step: OnboardingStep) {
+    let mut settings = get_settings(&app);
+    settings.finish_onboarding_step(step);
+    write_settings(&app, settings);
 }
 
 /// Marker state to track if shortcuts have been initialized.

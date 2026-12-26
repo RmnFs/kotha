@@ -44,6 +44,8 @@ interface ModelsStore {
   loadCurrentModel: () => Promise<void>;
   rescanLocalModels: () => Promise<void>;
   selectModel: (modelId: string) => Promise<boolean>;
+  /** Starts a download, and tells whether it could start. The backend
+   * switches English to the model when it is ready. */
   downloadModel: (modelId: string) => Promise<boolean>;
   cancelDownload: (modelId: string) => Promise<boolean>;
   deleteModel: (modelId: string) => Promise<boolean>;
@@ -186,9 +188,7 @@ export const useModelStore = create<ModelsStore>()(
         );
         const result = await commands.downloadModel(modelId);
         if (result.status !== "ok") {
-          // Fallback cleanup in case the model-download-failed event was not received
-          // (e.g. listener not yet registered). The event handler is a no-op if it
-          // arrives after this cleanup since deleting missing keys is safe.
+          // The download never started, so no event will clean this up.
           set(
             produce((state) => {
               delete state.downloadingModels[modelId];
@@ -199,8 +199,7 @@ export const useModelStore = create<ModelsStore>()(
         }
         return result.status === "ok";
       } catch {
-        // model-download-failed event won't fire for JS exceptions (e.g. IPC error),
-        // so clean up state here to avoid a stuck progress spinner.
+        // The same for an IPC error.
         set(
           produce((state) => {
             delete state.downloadingModels[modelId];
@@ -353,8 +352,7 @@ export const useModelStore = create<ModelsStore>()(
         get().loadModels();
       });
 
-      // `reason` comes only with the Bangla models.
-      listen<{ model_id: string; error: string; reason?: string }>(
+      listen<{ model_id: string; error: string; reason: string }>(
         "model-download-failed",
         (event) => {
           const { model_id: modelId, error, reason } = event.payload;
@@ -368,15 +366,12 @@ export const useModelStore = create<ModelsStore>()(
               state.error = error;
             }),
           );
-          if (reason) {
-            const key = "settings.bangla.downloadFailed";
-            toast.error(i18n.t(`${key}.title`), {
-              description: i18n.t(`${key}.${reason}`),
-            });
-            get().loadModels();
-          } else {
-            toast.error(error);
-          }
+          const isBangla = get().banglaModels.some(({ id }) => id === modelId);
+          const key = `settings.${isBangla ? "bangla" : "english"}.downloadFailed`;
+          toast.error(i18n.t(`${key}.title`), {
+            description: i18n.t(`${key}.${reason}`),
+          });
+          get().loadModels();
         },
       );
 

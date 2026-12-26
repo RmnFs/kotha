@@ -277,13 +277,15 @@ fn choose_on_device(settings: &mut AppSettings, model: BanglaLocalModel) {
     settings.bangla_pending_model = None;
 }
 
-const INTERRUPTED: &str = "interrupted";
+pub(crate) const INTERRUPTED: &str = "interrupted";
 
 /// Stable code for the settings window, which words the message.
-fn failure_reason(error: &anyhow::Error) -> &'static str {
+pub(crate) fn failure_reason(error: &anyhow::Error) -> &'static str {
     let disk_full = error
         .downcast_ref::<std::io::Error>()
-        .is_some_and(|error| error.kind() == std::io::ErrorKind::StorageFull);
+        .is_some_and(|error| error.kind() == std::io::ErrorKind::StorageFull)
+        // Hugging Face downloads only pass the error on as text.
+        || error.to_string().contains("StorageFull");
     if disk_full {
         "no_space"
     } else if error.to_string().contains("file is corrupt") {
@@ -371,7 +373,9 @@ mod tests {
     #[test]
     fn download_failures_have_a_stable_reason() {
         let full = std::io::Error::from(std::io::ErrorKind::StorageFull);
+        let as_text = anyhow::anyhow!("Download failed: {full:?}");
         assert_eq!(failure_reason(&full.into()), "no_space");
+        assert_eq!(failure_reason(&as_text), "no_space");
         assert_eq!(
             failure_reason(&anyhow::anyhow!("Download failed: file is corrupt.")),
             "corrupt"

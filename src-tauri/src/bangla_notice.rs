@@ -127,6 +127,24 @@ pub(crate) fn stt_failure_notice(error: BanglaSttError, provider_id: &str) -> Op
     })
 }
 
+/// The same for English. Only what is missing on this device is worded for one
+/// language.
+pub(crate) fn english_failure_notice(
+    error: BanglaSttError,
+    provider_id: &str,
+) -> Option<BanglaNotice> {
+    let message_key = match error {
+        BanglaSttError::NotSetUp => "english_not_set_up",
+        BanglaSttError::LocalModelMissing => "english_model_missing",
+        BanglaSttError::LocalModelDownloading { .. } => "english_model_downloading",
+        _ => return stt_failure_notice(error, provider_id),
+    };
+    stt_failure_notice(error, provider_id).map(|notice| BanglaNotice {
+        message_key,
+        ..notice
+    })
+}
+
 /// Romanization failed and the verified raw Bangla transcript was pasted
 /// instead. `None` for cancellation.
 pub(crate) fn romanization_fallback_notice(error: RomanizationError) -> Option<BanglaNotice> {
@@ -297,6 +315,34 @@ mod tests {
         assert_eq!(notice.percentage, Some(43));
         assert_eq!(notice.kind, OverlayNoticeKind::Info);
         assert!(!notice.setup_problem);
+    }
+
+    #[test]
+    fn a_missing_english_model_is_never_called_bangla() {
+        for (error, message_key, percentage) in [
+            (BanglaSttError::NotSetUp, "english_not_set_up", None),
+            (
+                BanglaSttError::LocalModelMissing,
+                "english_model_missing",
+                None,
+            ),
+            (
+                BanglaSttError::LocalModelDownloading { percentage: 43 },
+                "english_model_downloading",
+                Some(43),
+            ),
+        ] {
+            let notice = english_failure_notice(error, "on_device").unwrap();
+            assert_eq!(notice.message_key, message_key);
+            assert_eq!(notice.percentage, percentage);
+            assert!(translation_has_notice_key(message_key));
+        }
+        // The services have the same names in both languages.
+        let error = BanglaSttError::Authentication;
+        assert_eq!(
+            english_failure_notice(error, "openai"),
+            stt_failure_notice(error, "openai")
+        );
     }
 
     #[test]

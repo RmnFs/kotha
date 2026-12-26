@@ -1,14 +1,22 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import type { ModelCardStatus } from "@/components/onboarding";
 import { Button } from "../../ui/Button";
 import { SettingContainer } from "../../ui/SettingContainer";
+
+export type ModelStatus =
+  | "downloadable"
+  | "downloading"
+  | "verifying"
+  | "extracting"
+  | "switching"
+  | "active"
+  | "available";
 
 interface ModelRowProps {
   name: string;
   description: string;
   /** Paused is an unfinished download that can continue. */
-  status: ModelCardStatus | "paused";
+  status: ModelStatus | "paused";
   percentage: number;
   /** MB/s, or 0 while unknown. */
   speed: number;

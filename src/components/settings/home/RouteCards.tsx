@@ -7,6 +7,7 @@ import { useOsType } from "@/hooks/useOsType";
 import { useSettings } from "@/hooks/useSettings";
 import { formatKeycaps, getKeycaps } from "@/lib/utils/keyboard";
 import { useModelStore } from "@/stores/modelStore";
+import type { Page } from "../../Sidebar";
 
 interface RouteCardProps {
   name: string;
@@ -16,8 +17,10 @@ interface RouteCardProps {
   taps: 2 | 3 | null;
   hold: boolean;
   note: string;
-  /** Open this language's page. */
-  onChange: () => void;
+  /** Nothing can be recorded until something is done on the language's page. */
+  needsSetup: boolean;
+  onOpenShortcuts: () => void;
+  onOpenLanguage: () => void;
   className: string;
 }
 
@@ -27,7 +30,9 @@ const RouteCard: React.FC<RouteCardProps> = ({
   taps,
   hold,
   note,
-  onChange,
+  needsSetup,
+  onOpenShortcuts,
+  onOpenLanguage,
   className,
 }) => {
   const { t } = useTranslation();
@@ -37,6 +42,7 @@ const RouteCard: React.FC<RouteCardProps> = ({
   const action = taps
     ? t(`settings.home.cards.taps.${taps}`)
     : t(`settings.home.cards.${hold ? "hold" : "press"}`);
+  const link = t(`settings.home.cards.${needsSetup ? "setUp" : "settings"}`);
   const alternative =
     taps && shortcutKeys.length > 0
       ? `${t(`settings.home.cards.${hold ? "orHold" : "orPress"}`, {
@@ -49,7 +55,12 @@ const RouteCard: React.FC<RouteCardProps> = ({
       className={`flex flex-[1_1_15rem] flex-col gap-3 rounded-xl px-4.5 py-4 ${className}`}
     >
       <h2 className="text-2xl font-bold leading-8">{name}</h2>
-      <div className="flex flex-wrap items-center gap-1.5">
+      <button
+        type="button"
+        title={t("settings.home.cards.changeKeys")}
+        onClick={onOpenShortcuts}
+        className="group flex cursor-pointer flex-wrap items-center gap-1.5 self-start rounded-lg text-start focus-visible:outline-current"
+      >
         {keys.map((key, index) => (
           <kbd
             key={index}
@@ -58,10 +69,10 @@ const RouteCard: React.FC<RouteCardProps> = ({
             {key}
           </kbd>
         ))}
-        <span className="ps-1.5 text-base font-semibold leading-5">
+        <span className="ps-1.5 text-base font-semibold leading-5 underline-offset-2 group-hover:underline">
           {action}
         </span>
-      </div>
+      </button>
       <div className="mt-auto flex items-end justify-between gap-4 text-sm leading-5">
         <p>
           {alternative}
@@ -69,11 +80,11 @@ const RouteCard: React.FC<RouteCardProps> = ({
         </p>
         <button
           type="button"
-          aria-label={t("settings.home.cards.changeLabel", { language: name })}
-          onClick={onChange}
-          className="cursor-pointer rounded font-semibold underline underline-offset-2 focus-visible:outline-current"
+          aria-label={`${name}: ${link}`}
+          onClick={onOpenLanguage}
+          className="shrink-0 cursor-pointer rounded font-semibold underline underline-offset-2 focus-visible:outline-current"
         >
-          {t("settings.home.cards.change")}
+          {link}
         </button>
       </div>
     </section>
@@ -81,7 +92,7 @@ const RouteCard: React.FC<RouteCardProps> = ({
 };
 
 interface RouteCardsProps {
-  onOpen: (page: "bangla" | "english") => void;
+  onOpen: (page: Page) => void;
 }
 
 /** Shows how to start each language, and whether it is ready. */
@@ -118,6 +129,7 @@ export const RouteCards: React.FC<RouteCardsProps> = ({ onOpen }) => {
     ready: null,
   }[bangla.problem ?? "ready"];
   const englishNote = {
+    notSetUp: t("settings.home.cards.notSetUp"),
     missing: t("settings.home.cards.missing"),
     downloading: t("settings.home.cards.downloading", {
       percentage: english.downloadPercentage,
@@ -138,7 +150,14 @@ export const RouteCards: React.FC<RouteCardsProps> = ({ onOpen }) => {
         taps={taps("bangla_and_local")}
         hold={hold}
         note={loading ? "" : (banglaNote ?? runs(!bangla.onDevice))}
-        onChange={() => onOpen("bangla")}
+        needsSetup={
+          !loading &&
+          ["notSetUp", "missing", "sttKeyMissing"].includes(
+            bangla.problem ?? "",
+          )
+        }
+        onOpenShortcuts={() => onOpen("shortcuts")}
+        onOpenLanguage={() => onOpen("bangla")}
         className="bg-brand text-white"
       />
       <RouteCard
@@ -147,7 +166,11 @@ export const RouteCards: React.FC<RouteCardsProps> = ({ onOpen }) => {
         taps={taps("local_and_bangla")}
         hold={hold}
         note={englishNote ?? runs(english.online)}
-        onChange={() => onOpen("english")}
+        needsSetup={["notSetUp", "missing", "keyMissing"].includes(
+          english.problem ?? "",
+        )}
+        onOpenShortcuts={() => onOpen("shortcuts")}
+        onOpenLanguage={() => onOpen("english")}
         className="bg-panel"
       />
     </div>

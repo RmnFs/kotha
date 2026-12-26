@@ -44,12 +44,13 @@ Kotha/
 │   │   └── BanglaAdvanced.tsx                   # who hears Bangla and who writes English letters
 │   ├── components/settings/english/
 │   │   ├── EnglishSettings.tsx                  # the page: place, service, key, special words
-│   │   ├── EnglishStyles.tsx                    # Quick, Live and Most accurate, and the model of each
+│   │   ├── EnglishStyles.tsx                    # Quick, Live and Most accurate
+│   │   ├── useEnglishStyles.ts                  # the model behind each of them, also for setup
 │   │   └── EnglishModelList.tsx                 # every model by its real name
 │   ├── components/settings/services/ServiceKey.tsx  # one service's key, with Check
 │   ├── components/settings/{shortcuts,general,about}/   # the other pages
 │   ├── components/settings/debug/               # tests, BanglaConnection, AiCleanUp (post-processing)
-│   ├── components/onboarding/BanglaOnboarding.tsx   # "Do you want to type in Bangla?" in setup
+│   ├── components/onboarding/                   # setup: permissions, Bangla, English (§8)
 │   ├── hooks/useEnglish.ts                      # where English runs, its service and what is missing
 │   ├── hooks/useBangla.ts                       # how Bangla works now and what it still needs
 │   ├── hooks/usePlace.ts                        # looking at a place without moving there yet (§8)
@@ -68,6 +69,7 @@ Kotha/
     │   ├── engine.rs                            # loads, runs and unloads the Bangla model
     │   ├── split.rs                             # quiet-point splitting and the silence check
     │   └── mod.rs                               # download, resume, switch, delete
+    ├── english_local.rs                         # the English model: background download, is it ready (§3a)
     ├── english_online.rs                        # English through Deepgram or OpenAI (§3a)
     ├── service_key.rs                           # asks a service whether it accepts the saved key
     ├── speech_language.rs                       # English or Bangla, and the recording limit of each
@@ -173,12 +175,12 @@ Important behavior:
 
 `TranscribeAction` handles both. Only the step that turns audio into text differs, so saving, post-processing, pasting and cancelling are shared:
 
-| Step             | On this device              | Online                                                                     |
-| ---------------- | --------------------------- | -------------------------------------------------------------------------- |
-| Before recording | the model must be there     | `check_stt_setup`: a missing key is shown on the pill, nothing recorded    |
-| While recording  | the model loads, or streams | Deepgram gets the audio (`BanglaStreamingManager`); OpenAI gets nothing    |
-| After recording  | `TranscriptionManager`      | `english_online::finish_recording`                                         |
-| If it fails      | `transcription-error` toast | `english-transcription-error` toast and a pill notice (`bangla_notice.rs`) |
+| Step             | On this device               | Online                                                                              |
+| ---------------- | ---------------------------- | ----------------------------------------------------------------------------------- |
+| Before recording | `english_local::check_ready` | `check_stt_setup`. Either way the pill says what is missing and nothing is recorded |
+| While recording  | the model loads, or streams  | Deepgram gets the audio (`BanglaStreamingManager`); OpenAI gets nothing             |
+| After recording  | `TranscriptionManager`       | `english_online::finish_recording`                                                  |
+| If it fails      | `transcription-error` toast  | `english-transcription-error` toast and a pill notice (`bangla_notice.rs`)          |
 
 - **Provider code is shared with Bangla** (§5). `RecordedAudio::language` or a `SpeechLanguage` argument selects the language hints, the provider and the model. The names still say Bangla.
 - **No streaming setting:** Deepgram always streams and OpenAI never does (`AppSettings::streams_audio`). A lost live connection sends the whole recording once; a rejected key, or a recording without words, does not.
@@ -188,6 +190,25 @@ Important behavior:
 - **No live words:** partial results are not shown, so the pill stays compact.
 - Choosing Online unloads the local model. Choosing a model in the menu bar moves English back to this device.
 - History's **Transcribe again** uses the choice made now (`retranscribe_english`). A recording over the limit can only be transcribed again on this device.
+
+### The English model on this device
+
+`english_local.rs` does for English what `bangla_local` does for Bangla. `download_model` returns at once, and `english_pending_model` remembers which model the user waits for:
+
+- **Ready:** English switches to it, but never during a recording. Until then the current model keeps working.
+- **Kotha was closed, or the connection was lost:** `resume_pending_download` continues at the next start from what is on disk.
+- **Cancelled, deleted, full disk or damaged file:** the plan is forgotten.
+- **The user chose another model or Online meanwhile:** a running download still switches when it is done. One that had stopped is forgotten, so it cannot take over at a later start.
+
+`check_ready` decides what the pill says when a recording cannot start. It never looks at the online service:
+
+| Situation                                 | Pill                              |
+| ----------------------------------------- | --------------------------------- |
+| Skipped in setup, or the model is deleted | "Set up English in Kotha first"   |
+| Downloading                               | "English is downloading · 43%"    |
+| The download stopped, or the file is gone | "Download English in Kotha first" |
+
+Both languages can download at the same time. `ModelManager::claim_transfer` allows one download per model, and `refresh_status` leaves running downloads alone when another one ends.
 
 ### Recording limits
 
@@ -327,7 +348,7 @@ New installs start with `not_set`, and OpenAI for both online steps. A store wit
 - **Kotha was closed, or gave up:** `resume_pending_download` continues at the next start.
 - **Damaged file or full disk:** the user is told, and it does not start again by itself.
 
-Only Bangla downloads reconnect; English ones behave as before. A settings window follows along through the shared `model-download-*` events and `settings-changed`.
+Only Bangla downloads keep reconnecting for two minutes. English ones try a few times and then a backup server, and continue at the next start (§3a). A settings window follows along through the shared `model-download-*` events and `settings-changed`.
 
 ### The engine
 
@@ -524,7 +545,9 @@ The pages are Home, বাংলা, English, Shortcuts, General and About, plus
 
 `experimental_enabled` no longer has a switch and nothing reads it. It stays in the settings for older versions.
 
-Setup asks "Do you want to type in Bangla?" after the English model is ready (`BanglaOnboarding.tsx`), so the two downloads do not compete.
+**Setup** (`components/onboarding/`) asks for permissions, then Bangla, then English. Both languages can be skipped, and no download has to finish. `finish_onboarding_step` saves each answer in `onboarding_step`, so setup continues at the next question after a restart. Answering the English one, also with "Not now", sets `onboarding_completed` for good; choosing a model does not. If a language was set to Online, setup ends on the page where its key is added.
+
+**Home cards:** the keys open Shortcuts, and the link opens the language's page. The link says "Set up" while that language cannot record, and "Settings" otherwise.
 
 The Debug page has the Deepgram address, the model names and the time limit (`debug/BanglaConnection.tsx`), with a reset that keeps the keys. English post-processing (`debug/AiCleanUp.tsx`) is there too, because it is not ready for everyone: without a model or instructions it does nothing and does not say so. The page also shows the **Last Bangla recording** (`debug/BanglaDiagnosticCard.tsx`): total time after stopping, transcription and Romanization times with their provider and model, and the result. The details show the content-free stage timings and optional provider metadata described below.
 
@@ -533,6 +556,7 @@ The Debug page has the Deepgram address, the model names and the time limit (`de
 Most of the Rust commands are in `src-tauri/src/shortcut/mod.rs`, and all are registered in `src-tauri/src/lib.rs`:
 
 ```text
+finish_onboarding_step
 change_english_engine_setting
 change_english_stt_provider_setting
 get_bangla_models
@@ -614,6 +638,8 @@ Start with `AudioRecordingManager::{try_start_recording, stop_recording, stop_re
 
 Relevant Rust tests live beside the code:
 
+- `english_local.rs`: what is reported when the English model is missing, downloading, stopped or still opening.
+- `managers/model.rs`: also that one language finishing leaves the other download running.
 - `english_online.rs`: a mock Deepgram for live English, the opt-out, one retry after a lost connection, none after a rejected key or without words, and custom words.
 - `speech_language.rs`: the limits, and that the interface names the same one.
 - `bangla_transcription/mod.rs`: PCM WAV construction, empty transcript, the cap for each language, which addresses are allowed, and the setup check for both providers and transports.
@@ -629,7 +655,7 @@ Relevant Rust tests live beside the code:
 - `bangla_romanization/prepared.rs`: prompt first and only the text after, lost, slow, and silent connections, content-free server errors, closing on drop, changed settings, and which models are prepared.
 - `bangla_diagnostics.rs`: an exact serialized-field allowlist and the nullable clear-event contract.
 - `bangla_notice.rs`: notice mapping for every STT and Romanization error, setup-problem classification, silent cancellation, and that every notice key exists in the English translation resource.
-- `settings.rs`: Bangla binding/default migration, existing users staying online, a saved Groq choice left alone, which provider streams, where each transcription key is kept, persisted Romanization opt-out, and provider maps without overwriting configured values.
+- `settings.rs`: setup continuing where it stopped and never coming back, Bangla binding/default migration, existing users staying online, a saved Groq choice left alone, which provider streams, where each transcription key is kept, persisted Romanization opt-out, and provider maps without overwriting configured values.
 - `transcription_mode.rs` and `transcription_coordinator.rs`: Bangla mode identity, PTT/release behavior, and which recordings an Fn tap may start or stop.
 - `shortcut/double_tap.rs`: single, double, and triple tap timing, Fn combinations, typing between taps, and missed-event recovery.
 - `tray.rs`: every tray icon exists, and only the recording icon keeps its colors.

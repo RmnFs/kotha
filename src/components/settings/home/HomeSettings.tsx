@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands } from "@/bindings";
+import type { Page } from "../../Sidebar";
 import { SettingsGroup } from "../../ui/SettingsGroup";
 import { SettingsPage } from "../../ui/SettingsPage";
 import { FolderRow } from "../FolderRow";
@@ -9,7 +10,7 @@ import { KeepRecordings } from "./KeepRecordings";
 import { RouteCards } from "./RouteCards";
 
 interface HomeSettingsProps {
-  onOpen: (page: "bangla" | "english") => void;
+  onOpen: (page: Page) => void;
 }
 
 /** How to start talking, and what was said before. */

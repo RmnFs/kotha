@@ -52,6 +52,9 @@ pub(crate) fn use_engine(app: &AppHandle, engine: EnglishEngine) {
     let mut settings = get_settings(app);
     settings.english_engine = engine;
     write_settings(app, settings);
+    if engine == EnglishEngine::Online {
+        crate::english_local::forget_stopped_download(app);
+    }
 
     let recorder = app.state::<Arc<AudioRecordingManager>>();
     if engine == EnglishEngine::Online && !recorder.is_recording() {

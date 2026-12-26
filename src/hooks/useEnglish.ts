@@ -4,7 +4,11 @@ import type { ServiceId } from "@/lib/constants/services";
 import { useEnglishDownloadId, useModelStore } from "@/stores/modelStore";
 
 /** What keeps English from working. */
-export type EnglishProblem = "downloading" | "missing" | "keyMissing";
+export type EnglishProblem =
+  | "notSetUp"
+  | "downloading"
+  | "missing"
+  | "keyMissing";
 
 /**
  * How the English shortcut works right now: where it runs, which model or
@@ -32,7 +36,11 @@ export const useEnglish = () => {
     if (inOnline) return keyMissing ? "keyMissing" : null;
     // Nothing is known until the list has loaded.
     if (activeModel || loading) return null;
-    return downloadingId ? "downloading" : "missing";
+    if (downloadingId) return "downloading";
+    // Skipped in setup, or its model was deleted. A download that stopped
+    // halfway is missing instead.
+    const asked = currentModel || settings?.english_pending_model;
+    return online || asked ? "missing" : "notSetUp";
   };
 
   return {

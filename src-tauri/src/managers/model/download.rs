@@ -13,6 +13,7 @@ use std::fs;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::Emitter;
 
@@ -154,6 +155,7 @@ impl ModelManager {
         cancel_token: &CancellationToken,
     ) -> Result<HttpDownloadOutcome> {
         let app_handle = self.app_handle.clone();
+        let percentages = Arc::clone(&self.percentages);
         let id = model_id.to_string();
         Self::download_with_reconnect(
             model_id,
@@ -165,6 +167,10 @@ impl ModelManager {
             &move |event| {
                 let _ = match event {
                     HttpDownloadEvent::Progress(progress) => {
+                        percentages
+                            .lock()
+                            .unwrap()
+                            .insert(id.clone(), progress.percentage);
                         app_handle.emit("model-download-progress", progress)
                     }
                     HttpDownloadEvent::VerificationStarted => {

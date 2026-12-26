@@ -42,6 +42,7 @@ export const EnglishSettings: React.FC = () => {
   const problem = english.problemFor(online);
 
   const status = {
+    notSetUp: t("settings.status.notSetUp"),
     keyMissing: t("settings.status.keyMissing", { service: serviceName }),
     missing: t("settings.status.downloadNeeded"),
     downloading: t("settings.status.downloading", {
@@ -77,7 +78,7 @@ export const EnglishSettings: React.FC = () => {
         text: status,
         state: !problem
           ? "ready"
-          : problem === "downloading"
+          : problem === "notSetUp" || problem === "downloading"
             ? "waiting"
             : "problem",
       }}

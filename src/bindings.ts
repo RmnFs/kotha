@@ -821,6 +821,10 @@ async getModelInfo(modelId: string) : Promise<Result<ModelInfo | null, string>> 
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Start downloading an English model and return at once. English switches to
+ * it when it is ready. A failure is reported as `model-download-failed`.
+ */
 async downloadModel(modelId: string) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("download_model", { modelId }) };
@@ -888,6 +892,12 @@ async rescanLocalModels() : Promise<Result<null, string>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+/**
+ * Remember that a question of the first-time setup was answered or skipped.
+ */
+async finishOnboardingStep(step: OnboardingStep) : Promise<void> {
+    await TAURI_INVOKE("finish_onboarding_step", { step });
 },
 async getBanglaModels() : Promise<BanglaModelInfo[]> {
     return await TAURI_INVOKE("get_bangla_models");
@@ -1182,7 +1192,16 @@ bindings?: Partial<{ [key in string]: ShortcutBinding }>; push_to_talk?: boolean
  * upgrading from before this key existed are blanked by the migration so they
  * see the current release's notes — see `apply_settings_migrations`.
  */
-whats_new_last_seen_version?: string; selected_model?: string; onboarding_completed?: boolean; always_on_microphone?: boolean; selected_microphone?: string | null; 
+whats_new_last_seen_version?: string; selected_model?: string; 
+/**
+ * The English model being downloaded. English switches to it when it is
+ * ready, also after Kotha was closed meanwhile.
+ */
+english_pending_model?: string | null; onboarding_completed?: boolean; 
+/**
+ * Where setup continues while `onboarding_completed` is false.
+ */
+onboarding_step?: OnboardingStep; always_on_microphone?: boolean; selected_microphone?: string | null; 
 /**
  * Which input channel to use on the selected microphone device.
  * None means "average all channels" (original behavior).
@@ -1391,6 +1410,11 @@ sha256: string | null } } |
  */
 "Local"
 export type ModelUnloadTimeout = "never" | "immediately" | "min_2" | "min_5" | "min_10" | "min_15" | "hour_1" | "sec_15"
+/**
+ * The questions of the first-time setup, in order. Permissions are not one of
+ * them, because Kotha checks those at every start.
+ */
+export type OnboardingStep = "bangla" | "english"
 export type OrtAcceleratorSetting = "auto" | "cpu" | "cuda" | "directml" | "rocm"
 export type OverlayPosition = "top" | "bottom"
 /**

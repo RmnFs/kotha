@@ -3,13 +3,13 @@ import { useTranslation } from "react-i18next";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import type { ModelInfo } from "@/bindings";
-import type { ModelCardStatus } from "@/components/onboarding";
 import { formatModelSize } from "@/lib/utils/format";
 import {
   getTranslatedModelDescription,
   getTranslatedModelName,
 } from "@/lib/utils/modelTranslation";
 import { useModelStore } from "@/stores/modelStore";
+import type { ModelStatus } from "../models/ModelRow";
 
 export const isOnDisk = (model: ModelInfo) =>
   model.is_downloaded || model.is_custom;
@@ -26,7 +26,7 @@ export const useEnglishModels = () => {
     if (error) toast.error(error);
   };
 
-  const statusOf = (model: ModelInfo): ModelCardStatus => {
+  const statusOf = (model: ModelInfo): ModelStatus => {
     if (model.id in store.extractingModels) return "extracting";
     if (model.id in store.verifyingModels) return "verifying";
     if (model.id in store.downloadingModels) return "downloading";
