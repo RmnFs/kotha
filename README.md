@@ -7,6 +7,14 @@
 
 <h3 align="center">Speak Bangla or English. Kotha types it for you, in any app.</h3>
 
+<p align="center">
+  <a href="https://github.com/RmnFs/kotha/releases/download/v1.1.0/Kotha_1.1.0_aarch64.dmg"><img src="https://img.shields.io/badge/Download_for_Mac-M1_or_newer-0b6b4c?style=for-the-badge" alt="Download for Mac, M1 or newer" height="36"></a>
+  &nbsp;
+  <a href="https://github.com/RmnFs/kotha/releases/download/v1.1.0/Kotha_1.1.0_x64-setup.exe"><img src="https://img.shields.io/badge/Download_for_Windows-64--bit-0b6b4c?style=for-the-badge" alt="Download for Windows, 64-bit" height="36"></a>
+</p>
+
+<p align="center">Your computer warns you the first time. <a href="#get-kotha">Here is how to open it.</a></p>
+
 কথা (_kotha_) means talk. You talk, and Kotha writes it down where your cursor is.
 
 You say:
@@ -128,3 +136,11 @@ Kotha is made and used on a Mac. It can be built for Windows and Linux too, but 
 - [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), which runs the speech models, and ggml by Georgi Gerganov and contributors
 
 Kotha is free and open source under the [MIT License](LICENSE).
+
+<p align="center">
+  <a href="https://github.com/RmnFs/kotha/releases/download/v1.1.0/Kotha_1.1.0_aarch64.dmg"><img src="https://img.shields.io/badge/Download_for_Mac-M1_or_newer-0b6b4c?style=for-the-badge" alt="Download for Mac, M1 or newer" height="36"></a>
+  &nbsp;
+  <a href="https://github.com/RmnFs/kotha/releases/download/v1.1.0/Kotha_1.1.0_x64-setup.exe"><img src="https://img.shields.io/badge/Download_for_Windows-64--bit-0b6b4c?style=for-the-badge" alt="Download for Windows, 64-bit" height="36"></a>
+</p>
+
+<p align="center">Your computer warns you the first time. <a href="#get-kotha">Here is how to open it.</a></p>
