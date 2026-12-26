@@ -75,12 +75,15 @@ Flex writes English letters by itself. SraVaani and the online services need Ope
 - **On your computer:** your voice is not sent anywhere.
 - **Online:** your voice goes to the service you chose, and nowhere else. If another service writes the English letters, it only gets the text.
 - **Your keys** are saved in a plain settings file on your computer for now. Don't share that file.
+- **Updates:** once a day, Kotha asks GitHub for the newest version number. GitHub sees your internet address, as with any website, but nothing about you or your words. You can turn this off in **About**.
 
 [Everything that can leave your computer](HELP.md#what-leaves-your-computer) is listed in the help.
 
 ## Get Kotha
 
 Versions you can download will be on the [Releases page](https://github.com/RmnFs/kotha/releases). They are not signed by Apple or Microsoft yet, so your computer will warn you when you open one.
+
+From version 1.1.0 on, Kotha can update itself: open **About** and press **Check for updates**. Nothing is installed until you press **Update**.
 
 You can also build it yourself:
 

@@ -59,11 +59,23 @@ If macOS also uses the fn key, Kotha warns you. In the Mac's Keyboard settings, 
 | Clean up English with AI           | The English text and your instructions       | The service you choose           |
 | **Check** next to a key            | Only the key                                 | That service                     |
 | Downloading a model                | A download request                           | Hugging Face or Handy's servers  |
+| Checking for updates, once a day   | A request for the newest version number      | GitHub                           |
+| Pressing **Update**                | A download request                           | GitHub                           |
 
 - Kotha asks Deepgram not to keep your recordings or learn from them (`mip_opt_out`). This may change Deepgram's price.
 - A Deepgram address must start with `https://`, unless it is on your own computer.
 - With OpenAI and `gpt-6-luna` or `gpt-5.6-luna`, Kotha connects when a Bangla recording starts and sends only its fixed instructions. Your words follow later.
 - Keys are saved in Kotha's settings file, not in the system keychain. Don't share `settings_store.json`.
+- GitHub sees your internet address when Kotha checks for updates, and counts how often the version file is downloaded. Kotha adds nothing about you, your computer or your words. Turn off **About → Check for updates automatically** to stop the daily check.
+
+## Updates
+
+Open **About** and press **Check for updates**. Kotha also looks once a day, and shows **Update available** in the sidebar when there is a new version. Nothing is installed until you press **Update**. Then Kotha downloads the new version, checks that it really comes from Kotha, and restarts. Your settings, history, models and keys are kept.
+
+- Kotha waits with the restart while you record, while it writes your text, and while a model downloads.
+- **"Move Kotha to your Applications folder":** Kotha was opened from the downloaded disk image, which cannot be changed. Drag Kotha into Applications and open it there.
+- **"Kotha could not replace itself":** the old version is still there and works. Press **Download** and install the new version yourself.
+- **Portable Windows copies** cannot update themselves. Press **Download**, run the installer, and choose the same folder. Your `Data` folder is kept.
 
 ## Files and models
 
