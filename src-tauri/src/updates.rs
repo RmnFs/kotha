@@ -514,8 +514,9 @@ fn put_in_place(update: &Update, package: &[u8]) -> Result<(), String> {
 /// Replace `app` with the one in `package`. If anything goes wrong, the old app
 /// is still there.
 ///
-/// The updater plugin can do this too, but the version that works with this
-/// Tauri deletes the installed app when its last step fails.
+/// The updater plugin can do this too, and since 2.13.2 it also keeps the old app
+/// when a step fails. But it does not look at what it unpacked: a signed package
+/// without an app in it would replace Kotha, and be reported as installed.
 #[cfg(target_os = "macos")]
 fn replace_app(app: &Path, package: &[u8]) -> std::io::Result<()> {
     use std::io::{Error, ErrorKind};
@@ -833,6 +834,33 @@ mod tests {
                 );
                 assert_eq!(names_in(folder.path()), ["Kotha.app"]);
             }
+        }
+
+        /// The updater plugin's own install step accepts such a package.
+        #[test]
+        fn a_package_without_an_app_leaves_the_old_app() {
+            let mut package = tar::Builder::new(flate2::write::GzEncoder::new(
+                Vec::new(),
+                flate2::Compression::fast(),
+            ));
+            let mut header = tar::Header::new_gnu();
+            header.set_size(5);
+            header.set_mode(0o644);
+            header.set_cksum();
+            package
+                .append_data(&mut header, "Other/README.txt", &b"hello"[..])
+                .unwrap();
+            let package = package.into_inner().unwrap().finish().unwrap();
+
+            let folder = tempfile::tempdir().unwrap();
+            let app = installed_app(folder.path());
+            let error = replace_app(&app, &package).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+            assert_eq!(
+                fs::read_to_string(app.join(PROGRAM)).unwrap(),
+                "old version"
+            );
+            assert_eq!(names_in(folder.path()), ["Kotha.app"]);
         }
 
         #[test]
