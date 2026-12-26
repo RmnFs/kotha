@@ -159,6 +159,26 @@ fn init_gtk_layer_shell(overlay_window: &tauri::webview::WebviewWindow) -> bool 
     false
 }
 
+/// Shows or hides the overlay without making it the active window (Windows only).
+///
+/// Since tao 0.37.1, `show()` activates even a window that is not focusable
+/// (tao #1358), which would take the keyboard away from the app the text is
+/// meant for. tao never learns that the overlay is visible, so its own `hide()`
+/// would do nothing: use this for both.
+#[cfg(target_os = "windows")]
+fn set_windows_overlay_visible(overlay_window: &tauri::webview::WebviewWindow, visible: bool) {
+    use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE};
+
+    let command = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
+    let overlay_clone = overlay_window.clone();
+    let _ = overlay_window.run_on_main_thread(move || {
+        if let Ok(hwnd) = overlay_clone.hwnd() {
+            // The result only says whether the window was visible before.
+            let _ = unsafe { ShowWindow(hwnd, command) };
+        }
+    });
+}
+
 /// Forces a window to be topmost using Win32 API (Windows only)
 /// This is more reliable than Tauri's set_always_on_top which can be overridden
 #[cfg(target_os = "windows")]
@@ -692,7 +712,10 @@ fn show_overlay_state_on_main(app_handle: &AppHandle, state: &str) {
             let pos_calc_elapsed = pos_started.elapsed() - set_pos_elapsed;
 
             let show_started = std::time::Instant::now();
+            #[cfg(not(target_os = "windows"))]
             let _ = overlay_window.show();
+            #[cfg(target_os = "windows")]
+            set_windows_overlay_visible(&overlay_window, true);
             let show_elapsed = show_started.elapsed();
 
             // On Windows, aggressively re-assert "topmost" in the native Z-order after showing
@@ -816,7 +839,10 @@ pub fn hide_recording_overlay(app_handle: &AppHandle) {
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(300));
             if overlay_generation_unchanged(generation) {
+                #[cfg(not(target_os = "windows"))]
                 let _ = window_clone.hide();
+                #[cfg(target_os = "windows")]
+                set_windows_overlay_visible(&window_clone, false);
             }
         });
     }
