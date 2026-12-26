@@ -1298,6 +1298,11 @@ impl ModelManager {
         })
     }
 
+    /// Whether any model is being downloaded or unpacked.
+    pub(crate) fn is_downloading(&self) -> bool {
+        !self.cancel_flags.lock().unwrap().is_empty()
+    }
+
     /// Progress of a running download, or `None` when there is none.
     pub(crate) fn download_percentage(&self, model_id: &str) -> Option<u8> {
         if self.transfer(model_id) != Some(Transfer::Running) {

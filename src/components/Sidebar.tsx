@@ -1,9 +1,10 @@
 import React from "react";
-import { TriangleAlert } from "lucide-react";
+import { CircleArrowUp, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useBangla } from "../hooks/useBangla";
 import { useEnglish } from "../hooks/useEnglish";
 import { useSettings } from "../hooks/useSettings";
+import { useUpdateStore } from "../stores/updateStore";
 import KothaMark from "./icons/KothaMark";
 
 /** The pages, in the groups the sidebar shows them in. */
@@ -28,6 +29,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ page, onOpen }) => {
   const { getSetting } = useSettings();
   const { problem: banglaProblem } = useBangla();
   const { problem: englishProblem } = useEnglish();
+  const newVersion = useUpdateStore((state) => state.update?.version);
 
   // A download that is running or a language nobody asked for needs no warning.
   const warnings: Partial<Record<Page, boolean>> = {
@@ -76,6 +78,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ page, onOpen }) => {
           </div>
         ))}
       </nav>
+      {newVersion && (
+        <button
+          type="button"
+          className="mt-auto flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-start text-sm font-semibold transition-colors hover:bg-white/12 focus-visible:outline-white"
+          onClick={() => onOpen("about")}
+        >
+          <CircleArrowUp aria-hidden className="h-4 w-4 shrink-0" />
+          {t("sidebar.updateAvailable")}
+        </button>
+      )}
     </aside>
   );
 };

@@ -3,6 +3,8 @@
     "settings": "Settings...",
     "copyLastTranscript": "Copy Last Transcript",
     "unloadModel": "Unload Model",
+    "checkUpdates": "Check for Updates...",
+    "updateAvailable": "Update Available...",
     "model": "Model",
     "quit": "Quit",
     "cancel": "Cancel",
@@ -18,7 +20,8 @@
     "general": "General",
     "about": "About",
     "debug": "Debug",
-    "needsAttention": "Needs attention"
+    "needsAttention": "Needs attention",
+    "updateAvailable": "Update available"
   },
   "onboarding": {
     "recommended": "Recommended",
@@ -646,8 +649,38 @@
         "debug": "Finding problems"
       },
       "version": {
-        "title": "Version",
-        "description": "This version does not update itself."
+        "title": "Version {{version}}"
+      },
+      "update": {
+        "check": "Check for updates",
+        "install": "Update",
+        "download": "Download",
+        "percentage": "{{percentage}}%",
+        "steps": {
+          "idle": "New versions come from GitHub.",
+          "checking": "Checking...",
+          "up_to_date": "Kotha is up to date.",
+          "downloading": "Downloading version {{version}}...",
+          "waiting": "Version {{version}} is ready. Kotha restarts when your recording or model download is done.",
+          "installing": "Installing version {{version}}. Kotha will restart."
+        },
+        "available": {
+          "install": "Version {{version}} is ready to download. Kotha restarts after the update.",
+          "download": "Version {{version}} is out. This copy cannot update itself. Download it and install it in the same place. Your data is kept.",
+          "move_first": "Version {{version}} is out. First move Kotha to your Applications folder and open it from there. Then update."
+        },
+        "problems": {
+          "offline": "Kotha could not reach GitHub. Check your internet and try again.",
+          "no_release": "There is no published version yet. Try again later.",
+          "not_for_this_computer": "The newest version is not made for this computer yet.",
+          "not_trusted": "The download was damaged or is not from Kotha. Nothing was installed.",
+          "download_failed": "The download failed. Try again later.",
+          "install_failed": "Kotha could not replace itself, so nothing changed. Download the new version and install it yourself."
+        }
+      },
+      "updateChecks": {
+        "label": "Check for updates automatically",
+        "description": "Once a day. Nothing is installed until you press Update."
       },
       "whatsNewUpdates": {
         "label": "Show what's new",

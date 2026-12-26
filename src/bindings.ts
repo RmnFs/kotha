@@ -583,6 +583,14 @@ async changeFillerWordRemovalEnabledSetting(enabled: boolean) : Promise<Result<n
     else return { status: "error", error: e  as any };
 }
 },
+async changeUpdateChecksSetting(enabled: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_update_checks_setting", { enabled }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async changeShowWhatsNewOnUpdateSetting(enabled: boolean) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("change_show_whats_new_on_update_setting", { enabled }) };
@@ -702,6 +710,15 @@ async showMainWindowCommand() : Promise<Result<null, string>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async getUpdateState() : Promise<UpdateState> {
+    return await TAURI_INVOKE("get_update_state");
+},
+async checkForUpdates() : Promise<void> {
+    await TAURI_INVOKE("check_for_updates");
+},
+async installUpdate() : Promise<void> {
+    await TAURI_INVOKE("install_update");
 },
 async cancelOperation() : Promise<void> {
     await TAURI_INVOKE("cancel_operation");
@@ -1153,12 +1170,14 @@ export const events = __makeEvents__<{
 banglaDiagnosticEvent: BanglaDiagnosticEvent,
 historyUpdatePayload: HistoryUpdatePayload,
 streamPhaseEvent: StreamPhaseEvent,
-streamTextEvent: StreamTextEvent
+streamTextEvent: StreamTextEvent,
+updateState: UpdateState
 }>({
 banglaDiagnosticEvent: "bangla-diagnostic-event",
 historyUpdatePayload: "history-update-payload",
 streamPhaseEvent: "stream-phase-event",
-streamTextEvent: "stream-text-event"
+streamTextEvent: "stream-text-event",
+updateState: "update-state"
 })
 
 /** user-defined constants **/
@@ -1185,7 +1204,11 @@ settings_schema_version?: number;
  * Defaults to empty on partial stores; the load path merges in the
  * default bindings for any missing keys before the settings are used.
  */
-bindings?: Partial<{ [key in string]: ShortcutBinding }>; push_to_talk?: boolean; double_tap_fn?: DoubleTapFn; audio_feedback?: boolean; audio_feedback_volume?: number; sound_theme?: SoundTheme; start_hidden?: boolean; autostart_enabled?: boolean; show_whats_new_on_update?: boolean; 
+bindings?: Partial<{ [key in string]: ShortcutBinding }>; push_to_talk?: boolean; double_tap_fn?: DoubleTapFn; audio_feedback?: boolean; audio_feedback_volume?: number; sound_theme?: SoundTheme; start_hidden?: boolean; autostart_enabled?: boolean; 
+/**
+ * Look for a new version once a day. It is never installed by itself.
+ */
+update_checks_enabled?: boolean; show_whats_new_on_update?: boolean; 
 /**
  * The app version whose What's New the user has already seen. Fresh installs
  * default to the current version (nothing is "new" to them). Existing users
@@ -1507,6 +1530,33 @@ export type StreamWorkKind = "transcribing" |
 export type Theme = "system" | "light" | "dark"
 export type TranscribeAcceleratorSetting = "auto" | "cpu" | "gpu"
 export type TypingTool = "auto" | "wtype" | "kwtype" | "dotool" | "ydotool" | "xdotool"
+/**
+ * How a new version can get onto this computer.
+ */
+export type UpdateMethod = "install" | 
+/**
+ * Portable copies, and builds that are not installed.
+ */
+"download" | 
+/**
+ * Kotha runs from the disk image, or macOS runs it from a hidden copy.
+ */
+"move_first"
+export type UpdateProblem = "offline" | "no_release" | "not_for_this_computer" | "not_trusted" | "download_failed" | "install_failed"
+export type UpdateState = { step: UpdateStep; 
+/**
+ * The newer version, when there is one.
+ */
+version: string | null; method: UpdateMethod; 
+/**
+ * Missing while the size of the download is not known.
+ */
+percentage: number | null; problem: UpdateProblem | null; download_url: string }
+export type UpdateStep = "idle" | "checking" | "up_to_date" | "available" | "downloading" | 
+/**
+ * Downloaded, but Kotha is recording, transcribing or getting a model.
+ */
+"waiting" | "installing"
 export type WindowsMicrophonePermissionStatus = { supported: boolean; overall_access: PermissionAccess; device_access: PermissionAccess; app_access: PermissionAccess; desktop_app_access: PermissionAccess }
 
 /** tauri-specta globals **/

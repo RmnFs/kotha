@@ -34,6 +34,7 @@ mod transcription_coordinator;
 mod transcription_mode;
 mod tray;
 mod tray_i18n;
+mod updates;
 mod utils;
 
 pub use cli::CliArgs;
@@ -201,6 +202,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     app_handle.manage(BanglaLocalEngine::new(app_handle));
     app_handle.manage(history_manager.clone());
     app_handle.manage(tray::CurrentTrayIconState::new());
+    app_handle.manage(updates::Updates::default());
 
     // Note: Shortcuts are NOT initialized here.
     // The frontend is responsible for calling the `initialize_shortcuts` command
@@ -282,6 +284,13 @@ fn initialize_core_logic(app_handle: &AppHandle) {
             "bangla_setup_warning" => {
                 show_main_window(app);
                 let _ = app.emit("open-settings-section", "bangla");
+            }
+            "check_updates" => {
+                show_main_window(app);
+                let _ = app.emit("open-settings-section", "about");
+                if !updates::is_available(app) {
+                    tauri::async_runtime::spawn(updates::check_for_updates(app.clone()));
+                }
             }
             "copy_last_transcript" => {
                 tray::copy_last_transcript(app);
@@ -376,6 +385,19 @@ fn initialize_core_logic(app_handle: &AppHandle) {
 
     // Create the recording overlay window (hidden by default)
     utils::create_recording_overlay(app_handle);
+
+    updates::start_automatic_checks(app_handle);
+}
+
+/// Unload the speech models. Must happen before Kotha exits: ggml-metal aborts
+/// if a model is still loaded then.
+fn release_engines<R: tauri::Runtime>(app: &AppHandle<R>) {
+    if let Some(tm) = app.try_state::<Arc<TranscriptionManager>>() {
+        let _ = tm.unload_model();
+    }
+    if let Some(engine) = app.try_state::<Arc<BanglaLocalEngine>>() {
+        engine.shut_down();
+    }
 }
 
 #[tauri::command]
@@ -758,6 +780,7 @@ pub fn run(cli_args: CliArgs) {
             shortcut::change_lazy_stream_close_setting,
             shortcut::change_vad_enabled_setting,
             shortcut::change_filler_word_removal_enabled_setting,
+            shortcut::change_update_checks_setting,
             shortcut::change_show_whats_new_on_update_setting,
             shortcut::change_whats_new_last_seen_version_setting,
             shortcut::change_keyboard_implementation_setting,
@@ -772,6 +795,9 @@ pub fn run(cli_args: CliArgs) {
             secure_input::get_secure_input_status,
             secure_input::run_keyboard_diagnostic,
             show_main_window_command,
+            updates::get_update_state,
+            updates::check_for_updates,
+            updates::install_update,
             commands::cancel_operation,
             commands::is_portable,
             commands::get_app_dir_path,
@@ -836,6 +862,7 @@ pub fn run(cli_args: CliArgs) {
             managers::history::HistoryUpdatePayload,
             managers::transcription::StreamTextEvent,
             managers::transcription::StreamPhaseEvent,
+            updates::UpdateState,
         ])
         .constant("MAX_ENGLISH_MINUTES", speech_language::MAX_ENGLISH_MINUTES);
 
@@ -939,6 +966,7 @@ pub fn run(cli_args: CliArgs) {
         .plugin(tauri_plugin_macos_permissions::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::default().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
@@ -1121,12 +1149,7 @@ pub fn run(cli_args: CliArgs) {
             }
             // Teardown transcribe.cpp before exit
             tauri::RunEvent::Exit => {
-                if let Some(tm) = app.try_state::<Arc<TranscriptionManager>>() {
-                    let _ = tm.unload_model();
-                }
-                if let Some(engine) = app.try_state::<Arc<BanglaLocalEngine>>() {
-                    engine.shut_down();
-                }
+                release_engines(app);
             }
             _ => {}
         });

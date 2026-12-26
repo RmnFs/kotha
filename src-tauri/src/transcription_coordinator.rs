@@ -4,12 +4,13 @@ use crate::shortcut::double_tap::TapGesture;
 use crate::shortcut::fn_key::allow_fn_recording;
 use crate::shortcut::tap_timing::{IGNORE_START_AFTER_STOP, IGNORE_STOP_AFTER_START};
 use crate::transcription_mode::is_transcription_binding;
-use log::{debug, error, warn};
+use log::{debug, error, info, warn};
 use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
+use tokio::sync::oneshot;
 
 const DEBOUNCE: Duration = Duration::from_millis(30);
 const RELEASE_GRACE: Duration = Duration::from_millis(50);
@@ -75,6 +76,9 @@ enum Command {
         push_to_talk: bool,
     },
     ProcessingFinished,
+    /// Keep recordings from starting, if none is active. Answers whether it did.
+    HoldIfIdle(oneshot::Sender<bool>),
+    ReleaseHold,
 }
 
 /// Pipeline lifecycle, owned exclusively by the coordinator thread.
@@ -82,6 +86,8 @@ enum Stage {
     Idle,
     Recording(String), // binding_id
     Processing,
+    /// An update is being installed, so nothing may start.
+    Held,
 }
 
 fn classify_ptt_event(
@@ -356,7 +362,21 @@ impl TranscriptionCoordinator {
                             }
                         }
                         Command::ProcessingFinished => {
-                            stage = Stage::Idle;
+                            if !matches!(stage, Stage::Held) {
+                                stage = Stage::Idle;
+                            }
+                        }
+                        Command::HoldIfIdle(answer) => {
+                            let held = hold(&mut stage);
+                            // Without a listener nobody would release it again.
+                            if answer.send(held).is_err() && held {
+                                stage = Stage::Idle;
+                            }
+                        }
+                        Command::ReleaseHold => {
+                            if matches!(stage, Stage::Held) {
+                                stage = Stage::Idle;
+                            }
                         }
                     }
                 }
@@ -445,6 +465,30 @@ impl TranscriptionCoordinator {
             warn!("Transcription coordinator channel closed");
         }
     }
+
+    /// Keep new recordings from starting. Returns false, and changes nothing,
+    /// while one is active or being transcribed.
+    pub(crate) async fn hold_if_idle(&self) -> bool {
+        let (answer, idle) = oneshot::channel();
+        // A coordinator that stopped cannot record either.
+        self.tx.send(Command::HoldIfIdle(answer)).is_err() || idle.await.unwrap_or(true)
+    }
+
+    pub(crate) fn release_hold(&self) {
+        if self.tx.send(Command::ReleaseHold).is_err() {
+            warn!("Transcription coordinator channel closed");
+        }
+    }
+}
+
+/// Go from idle to held. Anything else stays as it is.
+fn hold(stage: &mut Stage) -> bool {
+    let idle = matches!(stage, Stage::Idle);
+    if idle {
+        info!("Recordings are on hold for an update");
+        *stage = Stage::Held;
+    }
+    idle
 }
 
 fn start(app: &AppHandle, stage: &mut Stage, binding_id: &str, hotkey_string: &str) {
@@ -476,6 +520,22 @@ fn stop(app: &AppHandle, stage: &mut Stage, binding_id: &str, hotkey_string: &st
 mod tests {
     use super::*;
     use crate::transcription_mode::TRANSCRIBE_BANGLA_ROMANIZED_BINDING_ID;
+
+    #[test]
+    fn an_update_never_interrupts_a_recording() {
+        let mut stage = Stage::Recording("transcribe".into());
+        assert!(!hold(&mut stage));
+        assert!(matches!(stage, Stage::Recording(_)));
+
+        let mut stage = Stage::Processing;
+        assert!(!hold(&mut stage));
+        assert!(matches!(stage, Stage::Processing));
+
+        let mut stage = Stage::Idle;
+        assert!(hold(&mut stage));
+        assert!(matches!(stage, Stage::Held));
+        assert!(!hold(&mut stage), "only one update at a time");
+    }
 
     #[test]
     fn bangla_binding_is_recognized_as_a_transcription_binding() {

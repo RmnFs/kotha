@@ -338,6 +338,18 @@ fn apply_tray_menu(app: &AppHandle) {
         || app
             .try_state::<Arc<BanglaLocalEngine>>()
             .is_some_and(|engine| engine.is_loaded());
+    let check_updates_i = MenuItem::with_id(
+        app,
+        "check_updates",
+        if crate::updates::is_available(app) {
+            &strings.update_available
+        } else {
+            &strings.check_updates
+        },
+        true,
+        None::<&str>,
+    )
+    .expect("failed to create check for updates item");
     let quit_i = MenuItem::with_id(app, "quit", &strings.quit, true, quit_accelerator)
         .expect("failed to create quit item");
     let separator = || PredefinedMenuItem::separator(app).expect("failed to create separator");
@@ -400,6 +412,7 @@ fn apply_tray_menu(app: &AppHandle) {
                     &copy_last_transcript_i,
                     &separator(),
                     &settings_i,
+                    &check_updates_i,
                     &separator(),
                     &quit_i,
                 ],
@@ -417,6 +430,7 @@ fn apply_tray_menu(app: &AppHandle) {
                 &unload_model_i,
                 &separator(),
                 &settings_i,
+                &check_updates_i,
                 &separator(),
                 &quit_i,
             ],

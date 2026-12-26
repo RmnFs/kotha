@@ -63,6 +63,7 @@ pub async fn retry_history_entry_transcription(
     history_manager: State<'_, Arc<HistoryManager>>,
     id: i64,
 ) -> Result<(), String> {
+    let _keep_running = crate::updates::KeepRunning::new();
     let entry = history_manager
         .get_entry_by_id(id)
         .await

@@ -34,6 +34,7 @@ import {
 import { WhatsNewGate } from "./components/whats-new";
 import { useSettings } from "./hooks/useSettings";
 import { useSettingsStore } from "./stores/settingsStore";
+import { useUpdateStore } from "./stores/updateStore";
 import {
   commands,
   MAX_ENGLISH_MINUTES,
@@ -62,6 +63,7 @@ function App() {
   const refreshOutputDevices = useSettingsStore(
     (state) => state.refreshOutputDevices,
   );
+  const watchUpdates = useUpdateStore((state) => state.watch);
   const hasCompletedPostOnboardingInit = useRef(false);
 
   useEffect(() => {
@@ -82,6 +84,8 @@ function App() {
       refreshOutputDevices();
     }
   }, [onboardingStep, refreshAudioDevices, refreshOutputDevices]);
+
+  useEffect(() => watchUpdates(), [watchUpdates]);
 
   // Handle keyboard shortcuts for debug mode toggle
   useEffect(() => {
@@ -135,7 +139,7 @@ function App() {
     };
   }, [t]);
 
-  // The tray's "Bangla setup needs attention" item opens the page to fix it.
+  // Menu bar items that open a page: the Bangla setup warning and updates.
   useEffect(() => {
     const unlisten = listen<string>("open-settings-section", (event) => {
       if (isPage(event.payload)) setOpenPage(event.payload);

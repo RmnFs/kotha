@@ -1,6 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { commands } from "@/bindings";
 import { useBangla } from "@/hooks/useBangla";
@@ -15,6 +14,7 @@ import { Button } from "../../ui/Button";
 import { ToggleSwitch } from "../../ui/ToggleSwitch";
 import { FolderRow } from "../FolderRow";
 import { ShowWhatsNewOnUpdate } from "../ShowWhatsNewOnUpdate";
+import { VersionRow } from "./VersionRow";
 
 const CREDITS = [
   { id: "flex", url: "https://huggingface.co/rmnfs/kotha-bangla-flex" },
@@ -29,20 +29,13 @@ const CREDITS = [
 interface InfoRowProps {
   title: string;
   description?: string;
-  value?: string;
   url?: string;
 }
 
-const InfoRow: React.FC<InfoRowProps> = ({
-  title,
-  description,
-  value,
-  url,
-}) => {
+const InfoRow: React.FC<InfoRowProps> = ({ title, description, url }) => {
   const { t } = useTranslation();
   return (
     <SettingContainer title={title} description={description}>
-      {value && <span className="text-base font-semibold">{value}</span>}
       {url && (
         <Button
           variant="secondary"
@@ -72,7 +65,6 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({
   const { getSetting, updateSetting, isUpdating } = useSettings();
   const bangla = useBangla();
   const english = useEnglish();
-  const [version, setVersion] = useState("");
   const credits = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -99,19 +91,18 @@ export const AboutSettings: React.FC<AboutSettingsProps> = ({
           .filter(Boolean)
           .join(" ");
 
-  useEffect(() => {
-    getVersion()
-      .then(setVersion)
-      .catch((error) => console.error("Failed to get app version:", error));
-  }, []);
-
   return (
     <SettingsPage title={t("sidebar.about")}>
       <SettingsGroup title={t("settings.about.groups.kotha")}>
-        <InfoRow
-          title={t("settings.about.version.title")}
-          description={t("settings.about.version.description")}
-          value={version}
+        <VersionRow />
+        <ToggleSwitch
+          label={t("settings.about.updateChecks.label")}
+          description={t("settings.about.updateChecks.description")}
+          checked={getSetting("update_checks_enabled") ?? true}
+          onChange={(enabled) =>
+            void updateSetting("update_checks_enabled", enabled)
+          }
+          isUpdating={isUpdating("update_checks_enabled")}
         />
         <ShowWhatsNewOnUpdate />
         <InfoRow
